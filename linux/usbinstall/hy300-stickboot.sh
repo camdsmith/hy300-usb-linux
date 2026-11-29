@@ -52,7 +52,7 @@ find_stick() {
 		probe "$m" || mount -o remount,rw "$m" 2>/dev/null
 		probe "$m" && { echo "$m"; return 0; }
 	done
-	# In recovery the socket is a USB DEVICE (for adb); the stick needs HOST (26 Nov, 76441b3).
+	# In recovery the socket is a USB DEVICE (for adb); the stick needs HOST.
 	for o in ${HY300_TEST_OTG:-/sys/devices/platform/*/*usb2-phy*/otg_mode}; do
 		[ -w "$o" ] || continue
 		echo "socket mode was $(cat "$o"), switching to host" >> $LOG

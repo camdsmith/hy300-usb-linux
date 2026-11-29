@@ -42,10 +42,10 @@ EOF
 python3 "$TOP/scripts/androidimg.py" pack "$W/img" "$W/rec.img"
 python3 "$TOP/scripts/androidimg.py" unpack "$W/rec.img" "$W/check" > /dev/null
 cmp "$W/check/kernel" "$K" && cmp "$W/check/second" "$DTB" || { echo "image round trip failed"; exit 1; }
-n=$(stat -f %z "$W/rec.img" 2>/dev/null || stat -c %s "$W/rec.img")
+n=$(wc -c < "$W/rec.img" | tr -d ' ')
 [ "$n" -le "$PART" ] || { echo "image $n bytes > partition $PART"; exit 1; }
 cp "$W/rec.img" "$OUT"
 dd if=/dev/zero bs=1 count=0 seek="$PART" of="$OUT" 2>/dev/null   # extend with zeros to the partition size
-[ "$(stat -f %z "$OUT" 2>/dev/null || stat -c %s "$OUT")" = "$PART" ] || { echo "padding failed"; exit 1; }
+[ "$(wc -c < "$OUT" | tr -d ' ')" = "$PART" ] || { echo "padding failed"; exit 1; }
 echo "$(shasum -a 256 "$OUT" | cut -d' ' -f1)  $(basename "$OUT")  (image $n bytes, padded to $PART)"
 echo "kernel $(shasum -a 256 "$K" | cut -d' ' -f1)  dtb $(shasum -a 256 "$DTB" | cut -d' ' -f1)"

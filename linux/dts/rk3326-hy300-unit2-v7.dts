@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: (GPL-2.0+ OR MIT)
 /*
  * HY300 (RK3326), bring-up v7: v6 plus the display, for a first picture through the
- * projector (the owner, 25 Nov: "that would be a huge milestone").
+ * projector.
  *
  * Path, from unit 2's own vendor tree (vendor-boot-20261124-225716.dtb, /panel and
  * /display-subsystem/route/route-lvds): VOPB -> the PX30 LVDS encoder (with the DSI D-PHY

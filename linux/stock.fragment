@@ -1,8 +1,8 @@
 # Stock-bootloader variant (26 Nov), applied AFTER mini.fragment and card.fragment.
 # Booted by the projector's own vendor U-Boot from the `recovery` partition: an Android boot
 # image (header v0, page 2048) with our DTB in `second` (raw), installed by a signed update.zip
-# through the stock USB update app (RKUpdateService -> recovery). See
-# (static analysis of the vendor U-Boot).
+# through the stock USB update app (RKUpdateService -> recovery), from static analysis of the
+# vendor U-Boot.
 #
 # U-Boot puts the kernel at 0x00280000 whatever the image header says: not 2 MiB aligned, so
 # the kernel has to relocate itself.

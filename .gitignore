@@ -4,3 +4,7 @@ out/
 *.tar.gz
 testkey.*
 *.pk8
+*.pem
+*.key
+*.ext4*
+*.zip

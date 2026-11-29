@@ -1,8 +1,0 @@
-[Desktop Entry]
-Type=Application
-Name=Uninstall Linux
-Comment=Put the projector's own Android recovery back (from the USB stick) and start Android
-Exec=/usr/local/sbin/hy300-uninstall
-Icon=edit-delete
-Terminal=false
-Categories=System;

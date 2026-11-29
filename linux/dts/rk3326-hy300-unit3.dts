@@ -3,7 +3,7 @@
  * HY300 projector, unit 3 (RK3326, TXCZ board; stock U-Boot "2017.09-g368d94f #txcz",
  * Aug 2025): v1. Written at the desk from unit 3's own vendor tree (read at runtime from
  * its stock recovery, 26 Nov) and its U-Boot binary.
- * NOT TESTED ON HARDWARE. Pin-by-pin reasoning: docs/unit3-dts-notes.md.
+ * Booted on hardware (Nov 2026): desktop, panel, lamp, fan, USB host, Wi-Fi, Bluetooth.
  *
  * Boot route (static analysis of the vendor U-Boot): the stock
  * U-Boot boots an Android boot image (header v0) from `recovery`; this DTB sits raw in its
@@ -38,7 +38,7 @@
  * asserted for ever (unit 2, 25 Nov). A userspace tool pulses it (notes, "Panel").
  *
  * init keys its eMMC read-only marking on the words "eMMC read-only" in the model; this
- * model (as specified) does not carry them: see the notes before the first boot.
+ * model does not carry them; init marks the eMMC read-only on unit 3 by its compatible instead.
  */
 
 /dts-v1/;

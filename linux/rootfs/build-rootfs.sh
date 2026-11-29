@@ -10,16 +10,16 @@
 #                  40% + 256 MiB.
 #   VARIANT=stick  Linux's root on a USB stick (unit 3; build-rootfs-stick.sh sets this): label
 #                  HY300LINUX, /out/root.ext4 + root.ext4.gz (gzip -n) + SHA256SUMS + manifest.txt
-#                  (dpkg -l, sizes). root.ext4 is copied as a FILE to hy300-linux/root.ext4 on a plain
-#                  FAT32 stick (init loop-mounts it), or written to a partition. EXACTLY the packages
+#                  (dpkg -l, sizes). root.ext4 goes into the stick image's second partition
+#                  (scripts/make-stick-image.sh). EXACTLY the packages
 #                  unit 2 has installed manually (packages-unit2-manual.txt, `apt-mark showmanual` on
-#                  unit 2), without recommends; never the Wi-Fi modules (unit 2 only; /wifi is
-#                  ignored); content + ~1 GiB free, but at most 3.8 GiB in all (FAT32 holds files
-#                  under 4 GiB): if the content needs more, the free margin shrinks (256 MiB at
+#                  unit 2), without recommends; the Seekwave Wi-Fi modules and firmware if
+#                  mounted at /wifi; content + ~1 GiB free, but at most 3.8 GiB in all (so the
+#                  image fits an 8 GB stick with room to spare): if the content needs more, the free margin shrinks (256 MiB at
 #                  least), never the packages. AUTHKEY optional. It fails if the tree holds ssh host
 #                  keys, a VNC password, shell history or apt caches.
-# Example (Mac, Colima profile hy300build, from the repo root):
-#   docker --context colima-hy300build run --rm --privileged -v "$PWD/linux/rootfs:/src:ro" \
+# Example (from the repo root; build-all.sh does this for you):
+#   docker run --rm --privileged -v "$PWD/linux/rootfs:/src:ro" \
 #     -v OUTDIR:/out -e AUTHKEY="$(cat KEY.pub)" -e SRC_REV="$(git rev-parse --short HEAD)" \
 #     hy300-build:arm64 bash /src/build-rootfs-stick.sh
 set -euo pipefail
@@ -127,7 +127,7 @@ done
 margin="~1 GiB free as planned"
 if [ "$capped" = 1 ]; then
 	[ "$free" -ge 256 ] || { echo "stick: content does not fit in 3.8 GiB with 256 MiB free ($free MiB)"; exit 1; }
-	margin="free margin REDUCED to $free MiB to stay within 3.8 GiB (FAT32)"
+	margin="free margin REDUCED to $free MiB to stay within 3.8 GiB"
 	echo "stick: $margin"
 fi
 [ "$(stat -c %s "$I")" -lt 4294967296 ] || { echo "stick: image is not under 4 GiB (FAT32)"; exit 1; }
@@ -149,7 +149,7 @@ rblocks=$(dumpe2fs -h "$I" 2>/dev/null | awk -F: '/^Reserved block count/{gsub(/
 	echo "debian:       trixie $(cat "$R/etc/debian_version"), arm64, deb.debian.org"
 	echo "label:        $LABEL (ext4, 4096-byte blocks)"
 	echo "image:        $NAME.ext4 $(stat -c %s "$I") bytes ($size MiB); gzipped $(stat -c %s "/out/$NAME.ext4.gz") bytes"
-	echo "fat32:        under 4 GiB (cap 3.8 GiB = $MAX MiB): $margin; copy root.ext4 to hy300-linux/root.ext4"
+	echo "size cap:     3.8 GiB = $MAX MiB: $margin"
 	echo "tree:         $used MiB (du -sm)"
 	echo "filesystem:   $blocks blocks; used $(( (blocks - fblocks) * 4096 / 1048576 )) MiB; free $(( fblocks * 4096 / 1048576 )) MiB (of which $(( rblocks * 4096 / 1048576 )) MiB reserved for root)"
 	echo "e2fsck -fn:   clean ($(tail -n 1 /work/fsck.log))"
@@ -163,7 +163,7 @@ rblocks=$(dumpe2fs -h "$I" 2>/dev/null | awk -F: '/^Reserved block count/{gsub(/
 	if [ -n "${AUTHKEY:-}" ]; then echo "ssh:          root by key only, $(chroot "$R" ssh-keygen -lf /root/.ssh/authorized_keys | awk '{print $1, $2, $NF}')"
 	else echo "ssh:          no key in the image (add one to /root/.ssh/authorized_keys to log in; passwords are off)"; fi
 	echo "              no host keys in the image: hy300-desktop-start runs ssh-keygen -A at first start"
-	echo "not included: Seekwave Wi-Fi modules, VNC password, shell history, apt lists and caches"
+	echo "not included: VNC password, Wi-Fi settings, ssh host keys, shell history, apt lists and caches"
 	echo
 	echo "---- sha256"
 	cat /out/SHA256SUMS

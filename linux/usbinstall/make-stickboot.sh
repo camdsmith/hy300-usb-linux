@@ -12,7 +12,7 @@
 #   txupdate.zip                           signed (the public Rockchip test key the stock recovery trusts);
 #                                          update-binary = hy300-stickboot.sh with the values below pinned
 #   hy300-linux/u3rec.img                  our kernel + the TXCZ board tree as an Android boot image, padded
-#                                          to `recovery` (the a8801ecf image that booted the stick 27/28 Nov)
+#                                          to the `recovery` partition (linux/usbinstall/make-u3-recovery.sh)
 #   hy300-linux/reboot-recovery            static arm64: RESTART2 "recovery" (no AOSP init, no misc)
 #   SHA256SUMS
 set -euo pipefail
@@ -25,7 +25,7 @@ S=$OUT/stick; L=$S/hy300-linux
 mkdir -p "$L"
 
 IMG_SHA=$(shasum -a 256 "$IMG" | cut -d' ' -f1)
-IMG_SIZE=$(stat -f %z "$IMG" 2>/dev/null || stat -c %s "$IMG")
+IMG_SIZE=$(wc -c < "$IMG" | tr -d ' ')
 [ "$IMG_SIZE" = 113246208 ] || { echo "$IMG is not the recovery partition's size (113246208)"; exit 1; }
 [ "$(head -c 8 "$IMG")" = "ANDROID!" ] || { echo "$IMG is not an Android boot image"; exit 1; }
 [ "$(dd if="$IMG" bs=1 skip=16 count=4 2>/dev/null | od -An -tx1 | tr -d ' \n')" = 00000000 ] || { echo "$IMG has a ramdisk: not one of ours"; exit 1; }

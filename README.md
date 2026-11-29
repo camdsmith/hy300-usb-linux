@@ -21,7 +21,8 @@ reason is in `hy300-linux/stickboot-last.log` on the stick.
 
 ## Use it
 
-1. Download `hy300-usb-linux-….img.xz` from [Releases](../../releases).
+1. Get the image: download `hy300-usb-linux-….img.xz` from [Releases](../../releases), or build it
+   yourself with one command (`./build-all.sh`, see [Build it yourself](#build-it-yourself)).
 2. Write it to a USB stick of 8 GB or more with [balenaEtcher](https://etcher.balena.io) or
    Raspberry Pi Imager. Everything on the stick is erased.
 3. Switch the projector off, put the stick in its USB socket, switch on, press power as usual.
@@ -38,7 +39,11 @@ hub (stick, keyboard and mouse all on the hub) or a Bluetooth keyboard.
 
 **Wi-Fi:** open a terminal and run `hy300-wifi` (it asks for the network name and password; the
 password stays on the stick). **Remote desktop:** `hy300-vnc-password` sets a VNC password and
-starts the VNC server.
+starts the VNC server (see the [security note](#security-note) first).
+
+**Heat:** if the chip reaches 80 °C, Linux switches the lamp off and parks the chip at once. The
+projector then stays dark until you switch it off at the mains and on again. The fan normally keeps
+it well below that.
 
 ## What it changes on the projector
 
@@ -80,6 +85,11 @@ who can plug a stick into your projector can run their own code on it as root. T
 also ships with apps you may not want. Keep that in mind before you put the projector on your home
 network.
 
+On the Linux side: the VNC server (x11vnc, port 5900) listens on every network interface once you
+have set a password, VNC passwords are at most 8 characters, and the session is not encrypted.
+Use it only on a network you trust. ssh is off unless you build the image with your own key
+(`AUTHKEY`, below); password logins are disabled.
+
 ## Status
 
 Works, on one RK3326S TXCZ projector:
@@ -98,61 +108,59 @@ Not yet:
 
 ## Build it yourself
 
-You need Docker (Linux, or a Mac with Docker Desktop or colima), Python 3, `zig` (for one small
-static helper), and the Android test key (see [Signing](#signing)). Everything below runs from the
-repository root; outputs go to `out/`.
+One command, from a clean checkout to the stick image:
 
 ```sh
-# 1. kernel and device trees (downloads the kernel tarball and checks its signature)
-VARIANT=desk3 linux/build-docker.sh                                   # -> out/linux-desk3/
-
-# 2. Wi-Fi/Bluetooth modules (Seekwave SWT6621S, pinned source tarball)
-curl -L -o swt6621s.tar.gz \
-  https://api.github.com/repos/retro98boy/swt6621s/tarball/e49829a8919391af5d564245b3292544480bbb16
-linux/wifi/build-swt6621s.sh swt6621s.tar.gz                          # -> out/linux-desk3/wifi/
-
-# 3. the Linux root filesystem (Debian 13 + Xfce; arm64: native on Apple Silicon or an arm64
-#    host, on x86-64 install qemu-user-static first)
-mkdir -p out/rootfs
-docker run --rm --privileged -v "$PWD/linux/rootfs:/src:ro" -v "$PWD/out/rootfs:/out" \
-  -v "$PWD/out/linux-desk3/wifi:/wifi:ro" hy300-build:arm64 bash /src/build-rootfs-stick.sh
-                                                                      # -> out/rootfs/root.ext4
-
-# 4. the recovery image: our kernel + the TXCZ device tree as an Android boot image
-linux/usbinstall/make-u3-recovery.sh out/linux-desk3/Image out/linux-desk3/rk3326-hy300-unit3.dtb \
-  default out/u3rec.img
-
-# 5. the signed package
-HY300_OTA_KEY=testkey.pk8 HY300_OTA_CERT=testkey.x509.pem \
-  linux/usbinstall/make-stickboot.sh out/stickboot out/u3rec.img     # -> out/stickboot/stick/
-
-# 6. one flashable image (needs mtools and dosfstools; on a Mac run it in a Linux container,
-#    see the top of the script)
-scripts/make-stick-image.sh out/stickboot/stick out/rootfs/root.ext4 out/hy300-usb-linux.img
+./build-all.sh          # -> out/hy300-usb-linux.img.xz, out/SHA256SUMS, out/BUILD-INFO.txt
 ```
 
-Desk tests, no projector needed:
+You need Docker (a Linux machine, x86-64 or arm64, or a Mac with a Docker engine), `curl` and about
+20 GB of free disk. Everything else runs inside a pinned build container. On an x86-64 Linux host the
+arm64 root filesystem is built under emulation: install `qemu-user-static` first (the script checks).
+The first run takes an hour or more.
+
+What it does, in order (`STEPS="kernel wifi rootfs package image"` runs a subset):
+
+1. **kernel**: Linux 6.18.65 plus the small patches in `linux/patches/`, and the device trees. The
+   kernel tarball's signature is checked against the pinned stable-kernel key.
+2. **wifi**: the Seekwave SWT6621S Wi-Fi/Bluetooth driver and its firmware, from a pinned commit of
+   [retro98boy/swt6621s](https://github.com/retro98boy/swt6621s) checked by sha256.
+3. **rootfs**: Debian 13 with Xfce (arm64), with the settings and tools in `linux/rootfs/overlay/`.
+4. **package**: the `recovery` image (our kernel and the TXCZ device tree as an Android boot image),
+   then the signed `txupdate.zip`. The signing key is downloaded and checked (see [Signing](#signing)).
+5. **image**: one MBR disk image: a 1 GiB FAT32 partition with the package, then the Linux root
+   (ext4, label `HY300LINUX`).
+
+Every download is pinned: the Debian base image by digest, zig by sha256, the kernel by signature,
+the driver and the key by sha256. The Debian packages come from deb.debian.org on the day, and
+`out/rootfs/manifest.txt` lists every version that went in. So builds are repeatable, but not
+bit-for-bit identical: timestamps, filesystem IDs and that day's package versions differ.
+
+Options: `AUTHKEY="ssh-ed25519 AAAA…"` puts one ssh public key in for root;
+`HY300_OTA_KEY=… HY300_OTA_CERT=…` uses your own copy of the test key instead of downloading it.
+
+### Desk tests (no projector needed)
 
 ```sh
-# the package script against stand-in partitions (needs an Android recovery image of your own
-# projector as /stock.img and an older recovery image of this project as /old.img)
+# the kernel's startup paths under QEMU (needs qemu-system-aarch64 on the host)
+CAP_TOKEN=hy300.cap=3600 QEMU_TEST=u3stick linux/qemu-smoke.sh out/linux-desk3/Image
+
+# the package script against stand-in partitions. It needs an Android recovery image of your own
+# projector as stock.img and an older recovery image of this project as old.img (neither is in the repo).
 docker run --rm --network none -v "$PWD/out/stickboot:/pkg:ro" -v "$PWD/linux/usbinstall:/src:ro" \
-  -v "$PWD/stock.img:/stock.img:ro" -v "$PWD/old.img:/old.img:ro" debian:trixie sh /src/test-stickboot.sh
-
-# the kernel's startup paths under QEMU (stick missing, desktop, ...)
-QEMU_TEST=u3stick linux/qemu-smoke.sh out/linux-desk3/Image
+  -v "$PWD/stock.img:/stock.img:ro" -v "$PWD/old.img:/old.img:ro" hy300-build:arm64 sh /src/test-stickboot.sh
 ```
+
+(`hy300-build:x86` on an x86-64 host.)
 
 ### Signing
 
 The firmware trusts the test key from Rockchip's Android SDK (certificate serial
-`92A528C773D7A141`). Its private half has been public for years, for example in Rockchip SDK
-mirrors under `build/make/target/product/security/` (`testkey.pk8`, `testkey.x509.pem`). This
-repository does not contain it. Check that you have the right one:
-
-```sh
-openssl x509 -in testkey.x509.pem -noout -serial      # serial=92A528C773D7A141
-```
+`92A528C773D7A141`, the one in the projector's `/system/etc/security/otacerts.zip`). Its private
+half has been public for years in Rockchip SDK mirrors under
+`build/make/target/product/security/` (`testkey.pk8`, `testkey.x509.pem`). `build-all.sh` fetches
+it from FriendlyELEC's public mirror at a fixed commit and checks both files by sha256; the
+certificate is byte-identical to the projector's own. The key is not stored in this repository.
 
 ## Repository layout
 
@@ -167,8 +175,11 @@ openssl x509 -in testkey.x509.pem -noout -serial      # serial=92A528C773D7A141
 | `linux/usbinstall/` | the stick package: `hy300-stickboot.sh` (runs in the stock recovery), `reboot-recovery.c`, builders, desk test |
 | `linux/wifi/` | builds the Seekwave Wi-Fi/Bluetooth driver |
 | `scripts/` | Android boot image and OTA zip tools, the stick image builder |
+| `build-all.sh` | the whole build, one command |
 
 ## Licence
 
 GPL-2.0 (see `LICENSE`). The Seekwave driver is built from its own GPL-2.0 source
-(github.com/retro98boy/swt6621s); the Linux kernel, Debian and Xfce keep their own licences.
+(github.com/retro98boy/swt6621s). Its firmware files are Seekwave's binaries, which that repository
+ships without a licence of their own; the build copies them into the image as they are. The Linux
+kernel, Debian and Xfce keep their own licences.

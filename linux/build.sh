@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Build the HY300 unit 2 kernel, device tree and FIT. Runs INSIDE the container
-# (see build-on-bench.sh): /src = this repo's linux/ (read-only), /build = work dir.
+# (see linux/build-docker.sh): /src = this repo's linux/ (read-only), /build = work dir.
 #
 #   VARIANT=v1 (default)  arm64 defconfig + kernel.fragment       -> out/linux-v1
 #   VARIANT=mini          tinyconfig + mini.fragment, small enough
@@ -43,7 +43,7 @@ OUT=$B/out
 K=$B/linux-$KVER
 KO=$B/kbuild
 X=(ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- O="$KO")
-# One work dir per variant (build-on-bench.sh keeps them apart): refuse to mix.
+# One work dir per variant (build-docker.sh keeps them apart): refuse to mix.
 if [ -f "$B/variant" ] && [ "$(cat "$B/variant")" != "$VARIANT" ]; then
 	echo "work dir $B belongs to variant $(cat "$B/variant"), not $VARIANT"; exit 1
 fi

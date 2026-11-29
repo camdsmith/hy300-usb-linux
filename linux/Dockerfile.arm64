@@ -1,7 +1,7 @@
-# The build environment of linux/Dockerfile, for an arm64 host (colima on the Mac:
-# linux/build-on-mac.sh). Debian's native aarch64 gcc and binutils answer to the
-# aarch64-linux-gnu- prefix that build.sh uses, so build.sh itself is unchanged.
-ARG BASE=debian:trixie-slim
+# The build environment of linux/Dockerfile, for an arm64 host (an arm64 Linux machine, or a Mac
+# with Apple silicon). Debian's native aarch64 gcc and binutils answer to the aarch64-linux-gnu-
+# prefix that build.sh uses, so build.sh itself is unchanged. Same pinned base and zig as Dockerfile.
+ARG BASE=debian@sha256:a99cfc517144bc59b1978475ec53b46ecabec7e43635402ee5b77cc54cd1b20a
 FROM ${BASE}
 
 ENV DEBIAN_FRONTEND=noninteractive
@@ -10,6 +10,11 @@ RUN apt-get update \
       build-essential gcc libc6-dev \
       bc bison flex libssl-dev libelf-dev cpio xz-utils wget ca-certificates \
       u-boot-tools device-tree-compiler python3 gnupg dirmngr kmod file \
+      xxd openssl mtools dosfstools \
+ && wget -q -O /tmp/zig.tar.xz https://ziglang.org/download/0.16.0/zig-aarch64-linux-0.16.0.tar.xz \
+ && echo "ea4b09bfb22ec6f6c6ceac57ab63efb6b46e17ab08d21f69f3a48b38e1534f17  /tmp/zig.tar.xz" | sha256sum -c - \
+ && mkdir -p /opt/zig && tar -xJf /tmp/zig.tar.xz -C /opt/zig --strip-components=1 && rm /tmp/zig.tar.xz \
+ && ln -s /opt/zig/zig /usr/local/bin/zig \
  && for t in gcc ld objcopy objdump nm ar strip; do \
       command -v aarch64-linux-gnu-$t >/dev/null || { echo "no aarch64-linux-gnu-$t on this arm64 image"; exit 1; }; done \
  && cd /opt && apt-get download busybox-static \

@@ -1,5 +1,5 @@
 #!/bin/sh
-# Xfce on the projector's panel (the owner, 25 Nov: "Xfce is good"). X11, started as root from our
+# Xfce on the projector's panel. X11, started as root from our
 # chroot (no logind); remote control by VNC to this very screen (macOS Screen Sharing), with a
 # password in /etc/hy300/vnc/passwd. Weston (hy300-weston) stays installed as the fallback.
 export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin

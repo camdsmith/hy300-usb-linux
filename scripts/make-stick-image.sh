@@ -10,9 +10,8 @@
 #   p1  LBA 2048, 1 GiB, FAT32 "HY300STICK": the package, plus room for each projector's saved recovery
 #       (113 MB each; the package saves it there on first use)
 #   p2  right after, type 0x83: ROOT_EXT4 as it is (Linux finds it by its label HY300LINUX)
-# Needs python3, mtools (mcopy, mmd) and dosfstools (mkfs.fat). On a Mac, run it in a Linux container:
-#   docker run --rm -v "$PWD:/w" -w /w debian:trixie sh -c \
-#     'apt-get update -qq && apt-get install -y -qq mtools dosfstools python3 >/dev/null && scripts/make-stick-image.sh ...'
+# Needs python3, mtools (mcopy, mmd, mdir) and dosfstools (mkfs.fat); build-all.sh runs it inside the
+# build container, which has them.
 set -euo pipefail
 STICK=${1:?usage: make-stick-image.sh STICK_DIR ROOT_EXT4 OUT.img}
 ROOT=${2:?usage: make-stick-image.sh STICK_DIR ROOT_EXT4 OUT.img}
@@ -20,7 +19,7 @@ OUT=${3:?usage: make-stick-image.sh STICK_DIR ROOT_EXT4 OUT.img}
 for t in python3 mcopy mmd mdir mkfs.fat truncate; do command -v "$t" >/dev/null || { echo "needs $t (mtools, dosfstools)"; exit 1; }; done
 [ -f "$STICK/txupdate.zip" ] && [ -f "$STICK/hy300-linux/u3rec.img" ] && [ -f "$STICK/hy300-linux/reboot-recovery" ] ||
 	{ echo "$STICK is not a make-stickboot.sh output (txupdate.zip, hy300-linux/u3rec.img, hy300-linux/reboot-recovery)"; exit 1; }
-size() { stat -c %s "$1" 2>/dev/null || stat -f %z "$1"; }
+size() { wc -c < "$1" | tr -d " "; }
 [ "$(dd if="$ROOT" bs=1 skip=1080 count=2 2>/dev/null | od -An -tx1 | tr -d ' \n')" = 53ef ] || { echo "$ROOT: no ext4 superblock"; exit 1; }
 [ "$(dd if="$ROOT" bs=1 skip=1144 count=10 2>/dev/null)" = HY300LINUX ] || { echo "$ROOT: label is not HY300LINUX"; exit 1; }
 RS=$(size "$ROOT"); [ $((RS % 512)) = 0 ] || { echo "$ROOT: size not in whole sectors"; exit 1; }

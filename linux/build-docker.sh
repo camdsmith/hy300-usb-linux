@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Build the kernel, device trees and FIT images in Docker, on a Linux host (x86-64 or arm64) or a Mac
-# with Docker (Docker Desktop or colima).
+# with a Docker engine.
 #
 #   VARIANT=desk3 linux/build-docker.sh        ->  out/linux-desk3/  (Image, *.dtb, SHA256SUMS, ...)
 #

@@ -320,8 +320,7 @@ wait_cfg() {
 }
 
 # ---- Panel, Debian root and desktop: started now, before the wait for a host computer ----
-# (26 Nov, the owner: "when it boots linux from the SD card, it does it automatically". Until then
-# they came after the USB wait, so with no laptop on the port the desktop took over two
+# (26 Nov: a card boot must reach the desktop by itself. Until then they came after the USB wait, so with no laptop on the port the desktop took over two
 # minutes, behind an untested switch to USB host mode.) The gadget is already bound above,
 # so the USB console comes first whatever happens here.
 
@@ -381,8 +380,7 @@ part_dev() {   # $1 = GPT partition name on the eMMC (ff390000)
 # Uninstall (stock profile): the stick holds hy300-linux/UNINSTALL. Android's own recovery, saved on
 # the stick by the installer (stock-recovery-SERIAL.img + .sha256), goes back into `recovery`: checked
 # against its sha256 first, read back after. This works with a dark screen too (it runs before the
-# desktop), and is the ONLY way back once our Linux is in `recovery` (the stock recovery is gone, so a
-# txupdate.zip would boot this Linux instead).
+# desktop). On the TXCZ firmware it is not needed: Android rebuilds its own recovery at every start.
 restore_stock_recovery() {
 	ser=$(tr -d '\0' < /proc/device-tree/serial-number 2>/dev/null)
 	sr="$STICKDIR/hy300-linux/stock-recovery-$ser.img"
@@ -458,7 +456,7 @@ if [ "$STOCK" = 1 ]; then
 	fi
 	# 27 Nov (unit 3 USB-stick proof of concept): the projector's one USB socket holds the laptop's
 	# cable until the restart into `recovery`, so the stick goes in after it. Wait up to
-	# hy300.stickwait=N s (default 300) and say so on the wall: the lamp is lit for the prompt only
+	# hy300.stickwait=N s (default 90) and say so on the wall: the lamp is lit for the prompt only
 	# when the fan line is driven on and the SoC is under 75 C (the same rule as hy300-desktop-start).
 	SW=$(sed -n 's/.*hy300\.stickwait=\([0-9][0-9]*\).*/\1/p' /proc/cmdline)
 	# 29 Nov: 90 s (was 300): the package route has the stick in already; a hand swap of the laptop
@@ -804,8 +802,8 @@ fi
 # connection the laptop opens: read-write to that copy only. The eMMC stays read-only, and the boot-mode register is
 # NOT set to Loader here, so a reset still lands in MaskROM (RAM session rules).
 if grep -q "hy300.nbd=1" /proc/cmdline && [ "$ROOT_OK" = 0 ] && [ "$NET" = 1 ] && [ "$HOSTMODE" = 0 ] && [ -b /dev/nbd0 ]; then
-	# The laptop's firewall drops connections the projector opens to it (27 Nov 12:25: nbd-client
-	# "Connection timed out"; same as every target callback on the development host). So the LAPTOP dials in:
+	# The host's firewall may drop connections the projector opens to it (27 Nov: nbd-client
+	# "Connection timed out"). So the HOST dials in:
 	# its relay (a small TCP relay on the host) connects to 10.55.0.2:10810, and only then this nc
 	# starts a second listener on 10809 for nbd-client, joined to the laptop's connection.
 	nc -l -p 10810 -e nc -l -p 10809 >> "$W/nbd.log" 2>&1 &
