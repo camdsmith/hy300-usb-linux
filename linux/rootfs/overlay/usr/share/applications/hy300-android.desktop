@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Restart into Android
+Comment=Leave Linux and start the projector's own Android (Linux stays installed)
+Exec=/usr/local/sbin/hy300-android
+Icon=system-reboot
+Terminal=false
+Categories=System;

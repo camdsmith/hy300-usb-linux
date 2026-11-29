@@ -1,0 +1,137 @@
+// SPDX-License-Identifier: (GPL-2.0+ OR MIT)
+/*
+ * HY300 projector, unit 2 (RK3326, board Q2707_V10_20251115): bring-up v1.
+ *
+ * Do-no-harm device tree for the first mainline boots, loaded from RAM by the
+ * factory U-Boot's fastboot. It describes as little as possible, on purpose:
+ *
+ *   - No PMIC, regulators, io-domains, cpufreq or cpuidle. The kernel is also
+ *     built without the PMIC, regulator, io-domain, cpufreq and PSCI-cpuidle
+ *     drivers, and boots with cpuidle.off=1. Nothing here can change a voltage.
+ *   - Clock controllers keep whatever the bootloader set: px30.dtsi's
+ *     assigned-clocks (NPLL 1188 MHz, GPLL 1200 MHz, bus clocks) are removed.
+ *   - UART2 is left on the bootloader's pin mux. px30.dtsi defaults to
+ *     uart2m0, whose pins are the SD card's data lines.
+ *   - The only peripheral we drive is the USB OTG controller, as a USB device
+ *     (gadget), forced valid by role switch so it does not need to sense 5 V.
+ *   - The watchdog node is present so a watchdog left running by U-Boot is
+ *     pinged (WATCHDOG_HANDLE_BOOT_ENABLED); the driver does not start it.
+ *   - 0x08300000 + 128 KiB is reserved no-map: U-Boot loads the vendor kernel
+ *     device tree there at start-up, and Linux copies it out of RAM.
+ *
+ * Every property above is asserted by linux/check_dtb.sh, which also fails
+ * the build if any node outside its allowlist is enabled.
+ */
+
+/dts-v1/;
+#include "rk3326.dtsi"
+
+/ {
+	model = "HY300 projector unit 2 (RK3326) bring-up v1";
+	compatible = "hy300,q2707-unit2", "rockchip,rk3326";
+
+	chosen {
+		stdout-path = "serial2:1500000n8";
+		/* The kernel is built with CMDLINE_FORCE and ignores this; kept identical for the record. */
+		bootargs = "console=ttyAMA0 console=ttyS2,1500000n8 clk_ignore_unused pd_ignore_unused rdinit=/init loglevel=7 panic=5 cpuidle.off=1 hy300.cap=240";
+	};
+
+	/* U-Boot rewrites this from its own DRAM banks (with BL31/OP-TEE holes). */
+	memory@200000 {
+		device_type = "memory";
+		reg = <0x0 0x00200000 0x0 0x3fe00000>;
+	};
+
+	reserved-memory {
+		#address-cells = <2>;
+		#size-cells = <2>;
+		ranges;
+
+		vendor_dtb: vendor-dtb@8300000 {
+			reg = <0x0 0x08300000 0x0 0x00020000>;
+			no-map;
+		};
+	};
+};
+
+&cru {
+	/delete-property/ assigned-clocks;
+	/delete-property/ assigned-clock-rates;
+};
+
+&pmucru {
+	/delete-property/ assigned-clocks;
+	/delete-property/ assigned-clock-rates;
+};
+
+&cpu0 {
+	/delete-property/ operating-points-v2;
+	/delete-property/ cpu-idle-states;
+};
+
+&cpu1 {
+	/delete-property/ operating-points-v2;
+	/delete-property/ cpu-idle-states;
+};
+
+&cpu2 {
+	/delete-property/ operating-points-v2;
+	/delete-property/ cpu-idle-states;
+};
+
+&cpu3 {
+	/delete-property/ operating-points-v2;
+	/delete-property/ cpu-idle-states;
+};
+
+/* Always-on in px30.dtsi; not needed and not wanted for the first boots. */
+&vpu {
+	status = "disabled";
+};
+
+&vpu_mmu {
+	status = "disabled";
+};
+
+&isp_mmu {
+	status = "disabled";
+};
+
+&dmac {
+	status = "disabled";
+};
+
+&otp {
+	status = "disabled";
+};
+
+&uart2 {
+	/delete-property/ pinctrl-names;
+	/delete-property/ pinctrl-0;
+	/delete-property/ dmas;
+	/delete-property/ dma-names;
+	status = "okay";
+};
+
+&wdt {
+	status = "okay";
+};
+
+&u2phy {
+	/* px30.dtsi re-parents the CRU's USB480M mux to this PHY at probe; keep what the
+	 * bootloader set instead (review #6). U-Boot's fastboot/rockusb ran on this PHY. */
+	/delete-property/ assigned-clocks;
+	/delete-property/ assigned-clock-parents;
+	status = "okay";
+};
+
+&u2phy_otg {
+	status = "okay";
+};
+
+&usb20_otg {
+	dr_mode = "peripheral";
+	usb-role-switch;
+	role-switch-default-mode = "peripheral";
+	status = "okay";
+};

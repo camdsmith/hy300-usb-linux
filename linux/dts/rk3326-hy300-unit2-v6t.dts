@@ -1,0 +1,26 @@
+// SPDX-License-Identifier: (GPL-2.0+ OR MIT)
+/*
+ * HY300 (RK3326), v6t: the v6 SD-slot tree with ONE change, for a contact test of the
+ * hand-fitted donor socket (25 Nov): the SoC's DAT3 pin (GPIO1_D5, card pin 2) is pulled
+ * DOWN instead of up. An SD card that has power and whose pin 2 really sits on pad 2 pulls
+ * that line up through its own 10 to 90 k resistor; with no card contact the line sits at
+ * 0 V. Read it two ways: the controller's STATUS bit 8 (DAT3 level) and a meter on tail 2.
+ * Not for normal use: a card that sees DAT3 low at CMD0 goes into SPI mode.
+ */
+#include "rk3326-hy300-unit2-v6.dts"
+
+/ {
+	model = "HY300 projector (RK3326) bring-up v6t (eMMC read-only, SoC temperature, fan, SD slot 1-bit, DAT3 pull-down test)";
+};
+
+&pinctrl {
+	sdtest {
+		sdtest_d3_down: sdtest-d3-down {
+			rockchip,pins = <1 RK_PD5 1 &pcfg_pull_down>;
+		};
+	};
+};
+
+&sdmmc {
+	pinctrl-0 = <&sdmmc_clk &sdmmc_cmd &sdmmc_bus1 &sdtest_d3_down>;
+};

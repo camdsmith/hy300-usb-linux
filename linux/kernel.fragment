@@ -1,0 +1,68 @@
+# HY300 unit 2, kernel v1: arm64 defconfig, then these lines, applied with
+# scripts/config. build.sh re-reads every line with `scripts/config --state`
+# after olddefconfig and fails the build on any disagreement, so a line that
+# Kconfig silently dropped cannot pass.
+#
+# Format: one action per line, "enable NAME", "disable NAME" or
+# "set-str NAME VALUE". Comments and blank lines are ignored.
+
+# --- Nothing that can change a voltage or a frequency (rule 6) -------------
+disable MFD_RK8XX_I2C
+disable MFD_RK8XX_SPI
+disable REGULATOR_RK808
+disable ROCKCHIP_IODOMAIN
+disable CPU_FREQ
+# CPU_IDLE, PM_DEVFREQ and ARM_SCMI_PROTOCOL are selected by other platforms in
+# defconfig and cannot be switched off without pruning it (build of 23 Nov
+# proved it: the check caught all three). They are frameworks that only act
+# through drivers bound to device-tree nodes, and none of those nodes is
+# enabled here. The one driver that would act on its own is switched off:
+disable ARM_PSCI_CPUIDLE
+disable ARM_PSCI_CPUIDLE_DOMAIN
+
+# --- Console over USB on the projector's own socket --------------------------
+enable CONFIGFS_FS
+enable USB_GADGET
+enable USB_DWC2
+enable USB_DWC2_DUAL_ROLE
+enable USB_ROLE_SWITCH
+enable PHY_ROCKCHIP_INNO_USB2
+enable USB_LIBCOMPOSITE
+enable USB_CONFIGFS
+enable USB_CONFIGFS_ACM
+enable USB_CONFIGFS_NCM
+# Mass storage removed (review #7): exporting the eMMC to the laptop's desktop
+# is exactly what must not happen. The backup streams over the ACM console.
+disable USB_CONFIGFS_MASS_STORAGE
+enable IPV6
+
+# --- Getting back to fastboot or Loader without touching storage -------------
+enable POWER_RESET
+enable REBOOT_MODE
+enable SYSCON_REBOOT_MODE
+
+# --- A watchdog U-Boot may have left running is pinged, never started --------
+enable WATCHDOG
+enable DW_WATCHDOG
+enable WATCHDOG_HANDLE_BOOT_ENABLED
+
+# --- Evidence: config, clocks, raw memory reads (vendor device tree) --------
+enable IKCONFIG
+enable IKCONFIG_PROC
+enable DEBUG_FS
+enable DEVMEM
+enable STRICT_DEVMEM
+enable ROCKCHIP_THERMAL
+
+# --- Boot from an embedded initramfs; no modules needed ----------------------
+enable BLK_DEV_INITRD
+enable DEVTMPFS
+enable DEVTMPFS_MOUNT
+set-str INITRAMFS_SOURCE /build/initramfs.list
+
+# --- The safety arguments cannot be lost to U-Boot's bootargs (review #10) -----
+# FORCE: the kernel ignores whatever the bootloader passes and uses only this.
+# console=ttyAMA0 is there for the QEMU desk test; the board has no such port.
+enable CMDLINE_FORCE
+set-str CMDLINE console=ttyAMA0 console=ttyS2,1500000n8 clk_ignore_unused pd_ignore_unused rdinit=/init loglevel=7 panic=5 cpuidle.off=1 hy300.cap=240
+enable MAGIC_SYSRQ

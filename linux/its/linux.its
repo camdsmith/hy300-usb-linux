@@ -1,0 +1,59 @@
+/*
+ * FIT for HY300 unit 2, sent over fastboot (`download` + `boot`) and run by the
+ * factory U-Boot's `bootm` from RAM.
+ *
+ * Addresses, chosen against the factory U-Boot (rk3326 next-dev):
+ *   fastboot buffer   0x00800800, 64 MiB  (CONFIG_FASTBOOT_BUF_ADDR/SIZE)
+ *   kernel            0x04000000          above the buffer when FIT < 0x037ff800
+ *   vendor DTB        0x08300000          U-Boot's own live tree: never load here
+ *   our DTB           0x0a200000          ramdisk_addr_r; unused, no ramdisk
+ * build.sh asserts: FIT end < 0x04000000; kernel end (load + image_size from the
+ * Image header) < 0x08300000.
+ *
+ * Both images carry sha256 hashes that U-Boot checks before booting. There is
+ * no signature and no rollback index, so U-Boot writes nothing for them.
+ */
+/dts-v1/;
+
+/ {
+	description = "HY300 unit 2 mainline Linux bring-up";
+	#address-cells = <1>;
+
+	images {
+		kernel {
+			description = "Linux with embedded initramfs";
+			data = /incbin/("Image");
+			type = "kernel";
+			arch = "arm64";
+			os = "linux";
+			compression = "none";
+			load = <0x04000000>;
+			entry = <0x04000000>;
+			hash {
+				algo = "sha256";
+			};
+		};
+
+		fdt {
+			description = "rk3326-hy300-unit2";
+			data = /incbin/("rk3326-hy300-unit2.dtb");
+			type = "flat_dt";
+			arch = "arm64";
+			compression = "none";
+			load = <0x0a200000>;
+			hash {
+				algo = "sha256";
+			};
+		};
+	};
+
+	configurations {
+		default = "conf";
+
+		conf {
+			description = "HY300 unit 2";
+			kernel = "kernel";
+			fdt = "fdt";
+		};
+	};
+};

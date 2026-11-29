@@ -1,0 +1,57 @@
+# Unit 3 MINIMAL tree (27 Nov): unit 3's list minus the display chain, GPU, eMMC, thermal
+# sensor, IR, lamp, LEDs and panel (out/unit3-ram/unit3-min.dtb, derived from the RAM tree by fdtput:
+# the same shape as unit 2's first working tree: uart2, wdt, usb2phy, usb otg).
+# Device-tree nodes the unit 3 v1 tree (rk3326-hy300-unit3.dts, TXCZ board) may enable: v12's set without the SD slot, the Wi-Fi SDIO bus, its power sequence and switch; plus the IR receiver and the front LEDs.
+/
+/arm-pmu
+/clock-controller@ff2b0000
+/clock-controller@ff2bc000
+/cpus/cpu@0
+/cpus/cpu@1
+/cpus/cpu@2
+/cpus/cpu@3
+/cpus/idle-states/cluster-sleep
+/cpus/idle-states/cpu-sleep
+/external-gmac-clock
+/interrupt-controller@ff131000
+/opp-table-0
+/opp-table-1
+/pinctrl
+/pinctrl/gpio@ff040000
+/pinctrl/gpio@ff250000
+/pinctrl/gpio@ff260000
+/pinctrl/gpio@ff270000
+/power-management@ff000000
+/power-management@ff000000/power-controller
+/psci
+/qos@ff518000
+/qos@ff520000
+/qos@ff52c000
+/qos@ff538000
+/qos@ff538080
+/qos@ff538100
+/qos@ff538180
+/qos@ff540000
+/qos@ff540080
+/qos@ff548000
+/qos@ff548080
+/qos@ff548100
+/qos@ff548180
+/qos@ff548200
+/qos@ff550000
+/qos@ff550080
+/qos@ff550100
+/qos@ff550180
+/qos@ff558000
+/qos@ff558080
+/serial@ff160000
+/syscon@ff010000
+/syscon@ff010000/reboot-mode
+/syscon@ff140000
+/syscon@ff2c0000
+/syscon@ff2c0000/usb2phy@100
+/timer
+/timer@ff210000
+/usb@ff300000
+/watchdog@ff1e0000
+/xin24m

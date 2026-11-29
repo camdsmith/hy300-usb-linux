@@ -1,0 +1,25 @@
+#!/bin/sh
+# udhcpc script (USB host mode): configure the USB Ethernet interface from the house router's
+# DHCP answer, the default route and DNS (for the Debian tree too), and remember the address.
+# udhcpc passes: $1 = deconfig|bound|renew|leasefail|nak; $interface $ip $subnet $router $dns
+W=/run/www
+case "$1" in
+deconfig)
+	ifconfig "$interface" 0.0.0.0 up;;
+bound|renew)
+	ifconfig "$interface" "$ip" netmask "${subnet:-255.255.255.0}" up
+	if [ -n "$router" ]; then
+		while route del default 2>/dev/null; do :; done
+		route add default gw "${router%% *}" dev "$interface"
+	fi
+	: > /run/resolv.conf
+	for d in $dns; do echo "nameserver $d" >> /run/resolv.conf; done
+	[ -d /mnt/root/etc ] && cp /run/resolv.conf /mnt/root/etc/resolv.conf
+	echo "$ip" > "$W/lan-ip.txt"
+	# a reset from here on starts the same boot again (the network is the way in now)
+	devmem 0xff010200 32 0x5242C301
+	echo "[udhcpc] $1 $interface $ip router ${router:-none} dns ${dns:-none}" >> "$W/init.log";;
+leasefail|nak)
+	echo "[udhcpc] $1 on $interface" >> "$W/init.log";;
+esac
+exit 0

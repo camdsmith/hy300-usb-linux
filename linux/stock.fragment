@@ -1,0 +1,17 @@
+# Stock-bootloader variant (26 Nov), applied AFTER mini.fragment and card.fragment.
+# Booted by the projector's own vendor U-Boot from the `recovery` partition: an Android boot
+# image (header v0, page 2048) with our DTB in `second` (raw), installed by a signed update.zip
+# through the stock USB update app (RKUpdateService -> recovery). See
+# (static analysis of the vendor U-Boot).
+#
+# U-Boot puts the kernel at 0x00280000 whatever the image header says: not 2 MiB aligned, so
+# the kernel has to relocate itself.
+enable RELOCATABLE
+# command line (CMDLINE_FORCE stays on from mini: U-Boot's own androidboot.* items are ignored).
+# hy300.boot=stock tells init: started by the vendor U-Boot, so no MaskROM/Loader boot-mode
+# tricks (a Loader-mode reset would land in Rockusb, not Android); Android comes back by
+# clearing the misc boot message; the root filesystem is on a USB stick or SD card.
+# console=ttyAMA0 is QEMU's serial port (the desk test, qemu-smoke.sh QEMU_TEST=stock/stockdesk); the
+# projector has none and ignores it. No earlycon: at 0xff160000 it stalled the QEMU guest before any
+# output (26 Nov), and unit 3 has no serial adapter to read it anyway.
+set-str CMDLINE console=tty0 console=ttyAMA0 console=ttyS2,1500000n8 clk_ignore_unused pd_ignore_unused rdinit=/init loglevel=7 panic=10 cpuidle.off=1 hy300.cap=0 hy300.boot=stock

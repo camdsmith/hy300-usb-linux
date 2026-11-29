@@ -1,0 +1,36 @@
+// SPDX-License-Identifier: (GPL-2.0+ OR MIT)
+/*
+ * HY300 (RK3326), v5c: v5h (fan on, no SD host) plus a STATIC test of the SD clock line.
+ *
+ * 25 Nov: with supply, CMD and DAT0 proven at the socket and two sockets tried, neither
+ * the boot ROM nor our Linux gets a card to answer. The clock tail read a floating ~1 V in
+ * MaskROM and ~0.1 V under Linux: neither proves the SoC pin reaches it. Here the SD host
+ * stays off, the SoC's SD clock pin (GPIO1_D6) is muxed as a plain GPIO and held HIGH for
+ * the whole session, so a meter on socket tail 5 reads about 3.3 V if, and only if, the
+ * line is connected. One pin, driven to the level the pin's own I/O bank uses.
+ */
+#include "rk3326-hy300-unit2-v5h.dts"
+
+/ {
+	model = "HY300 projector (RK3326) bring-up v5c (eMMC read-only, SoC temperature, fan, SD clock pin held high)";
+};
+
+&pinctrl {
+	pinctrl-names = "default";
+	pinctrl-0 = <&sdclk_as_gpio>;
+
+	sdtest {
+		sdclk_as_gpio: sdclk-as-gpio {
+			rockchip,pins = <1 RK_PD6 RK_FUNC_GPIO &pcfg_pull_none>;
+		};
+	};
+};
+
+&gpio1 {
+	sdclk-test-hog {
+		gpio-hog;
+		gpios = <RK_PD6 GPIO_ACTIVE_HIGH>;
+		output-high;
+		line-name = "sdclk-test";
+	};
+};

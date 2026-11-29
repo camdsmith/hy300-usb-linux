@@ -1,0 +1,24 @@
+// SPDX-License-Identifier: (GPL-2.0+ OR MIT)
+/*
+ * HY300 unit 2, bring-up v2: v1 plus the eMMC, for the full read-only backup.
+ *
+ * The eMMC runs in plain high-speed mode only (52 MHz, 8-bit): no HS200/HS400,
+ * so no signal-voltage switching and no tuning. No supplies are described, so
+ * nothing can switch its power. init marks the disk, every partition and the
+ * boot partitions read-only as soon as they appear, and nothing in the
+ * initramfs mounts them. The mmc core itself only writes volatile EXT_CSD
+ * fields (bus width, timing), which the card forgets at power-off.
+ */
+#include "rk3326-hy300-unit2.dts"
+
+/ {
+	model = "HY300 projector unit 2 (RK3326) bring-up v2 (eMMC read-only)";
+};
+
+&emmc {
+	bus-width = <8>;
+	cap-mmc-highspeed;
+	non-removable;
+	max-frequency = <52000000>;
+	status = "okay";
+};

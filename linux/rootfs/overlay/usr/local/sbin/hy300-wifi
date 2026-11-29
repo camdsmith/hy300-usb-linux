@@ -1,0 +1,41 @@
+#!/bin/sh
+# Join a Wi-Fi network with the built-in Seekwave SWT6621S (run it in the projector's own
+# terminal: the password is typed here and stays on the projector, in
+# /etc/wpa_supplicant/wpa_supplicant-wlan0.conf, readable by root only).
+#   hy300-wifi            ask for the network name and password, save, connect
+#   hy300-wifi set-stdin SSID_BASE64 < password   (from another computer, password on stdin)
+#   hy300-wifi up         connect with the saved settings (also run at boot)
+#   hy300-wifi status     address and link
+set -u
+CONF=/etc/wpa_supplicant/wpa_supplicant-wlan0.conf
+up() {
+	ip link set wlan0 up || return 1
+	pkill -x wpa_supplicant 2>/dev/null
+	wpa_supplicant -B -i wlan0 -c "$CONF" -P /run/wpa_supplicant-wlan0.pid || return 1
+	dhcpcd -b -q wlan0 2>/dev/null || echo "dhcpcd failed"
+}
+case "${1:-set}" in
+set)
+	printf 'Wi-Fi network name: '; read -r ssid
+	stty -echo 2>/dev/null; printf 'Password: '; read -r pass; stty echo 2>/dev/null; echo
+	umask 077
+	mkdir -p /etc/wpa_supplicant
+	{ echo "ctrl_interface=/run/wpa_supplicant"; echo "update_config=1"; wpa_passphrase "$ssid" "$pass" | grep -v "#psk="; } > "$CONF" || exit 1
+	unset pass
+	up && sleep 8 && ip -4 -br addr show wlan0;;
+set-stdin)
+	# hy300-wifi set-stdin SSID_BASE64 < password   (password on stdin: never on a command line)
+	ssid=$(printf '%s' "${2:?ssid (base64)}" | base64 -d) || exit 1
+	IFS= read -r pass || [ -n "${pass:-}" ] || exit 1
+	umask 077
+	mkdir -p /etc/wpa_supplicant
+	{ echo "ctrl_interface=/run/wpa_supplicant"; echo "update_config=1"; printf '%s\n' "$pass" | wpa_passphrase "$ssid" | grep -v "#psk="; } > "$CONF.new" || exit 1
+	unset pass
+	grep -q "^[[:space:]]*psk=[0-9a-f]\{64\}" "$CONF.new" || { rm -f "$CONF.new"; echo "no key made (password must be 8-63 characters)"; exit 1; }
+	mv "$CONF.new" "$CONF"
+	up && sleep 10 && { iw dev wlan0 link | grep -E "Connected|signal|freq"; ip -4 -br addr show wlan0; };;
+up)
+	[ -s "$CONF" ] && up;;
+status)
+	iw dev wlan0 link; ip -4 -br addr show wlan0;;
+esac

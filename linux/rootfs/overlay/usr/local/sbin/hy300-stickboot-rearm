@@ -1,0 +1,28 @@
+#!/bin/sh
+# Re-arm unit 3's no-laptop stick boot (28 Nov 2026). The signed txupdate.zip on the stick's FAT
+# partition (linux/usbinstall/hy300-stickboot.sh) renames itself txupdate-pending.zip just before it
+# restarts the projector into our Linux, so a restart that does not reach Linux leaves Android with
+# nothing to run (no Android -> recovery -> Android loop). This runs from hy300-desktop-start: once a
+# desktop has been up for 60 s, that is the proof, and the package is renamed back to txupdate.zip so
+# the next "stick in, switch on" boots Linux again. Logs to /var/log/hy300/stickboot-rearm.log.
+for i in $(seq 1 180); do pidof Xorg weston >/dev/null && break; sleep 1; done
+pidof Xorg weston >/dev/null || { echo "$(date) no desktop after 180 s: not re-arming"; exit 0; }
+sleep 60
+pidof Xorg weston >/dev/null || { echo "$(date) desktop gone within 60 s: not re-arming"; exit 0; }
+M=/run/hy300-stickfat
+mkdir -p "$M"
+for dev in ${HY300_TEST_DEVS:-/dev/sd[a-z][0-9]*}; do
+	[ -b "$dev" ] || [ -n "${HY300_TEST_DEVS:-}" ] || continue
+	mount -t vfat -o rw,noatime "$dev" "$M" 2>/dev/null || continue
+	if [ -f "$M/hy300-linux/u3rec.img" ]; then
+		if [ -f "$M/txupdate-pending.zip" ] && [ ! -e "$M/txupdate.zip" ]; then
+			mv "$M/txupdate-pending.zip" "$M/txupdate.zip" && echo "$(date) re-armed on $dev: txupdate.zip"
+		elif [ -f "$M/txupdate.zip" ]; then
+			echo "$(date) $dev: already armed"
+		else
+			echo "$(date) $dev: no txupdate-pending.zip (stopped? see hy300-linux/stickboot-last.log)"
+		fi
+	fi
+	sync
+	umount "$M"
+done

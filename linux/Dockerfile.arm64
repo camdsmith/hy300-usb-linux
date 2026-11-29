@@ -1,0 +1,20 @@
+# The build environment of linux/Dockerfile, for an arm64 host (colima on the Mac:
+# linux/build-on-mac.sh). Debian's native aarch64 gcc and binutils answer to the
+# aarch64-linux-gnu- prefix that build.sh uses, so build.sh itself is unchanged.
+ARG BASE=debian:trixie-slim
+FROM ${BASE}
+
+ENV DEBIAN_FRONTEND=noninteractive
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends \
+      build-essential gcc libc6-dev \
+      bc bison flex libssl-dev libelf-dev cpio xz-utils wget ca-certificates \
+      u-boot-tools device-tree-compiler python3 gnupg dirmngr kmod file \
+ && for t in gcc ld objcopy objdump nm ar strip; do \
+      command -v aarch64-linux-gnu-$t >/dev/null || { echo "no aarch64-linux-gnu-$t on this arm64 image"; exit 1; }; done \
+ && cd /opt && apt-get download busybox-static \
+ && dpkg-deb -x /opt/busybox-static_*_arm64.deb /opt/busybox-arm64 \
+ && rm -rf /var/lib/apt/lists/*
+
+RUN mkdir -p /src
+WORKDIR /build

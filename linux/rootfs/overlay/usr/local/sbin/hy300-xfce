@@ -1,0 +1,38 @@
+#!/bin/sh
+# Xfce on the projector's panel (the owner, 25 Nov: "Xfce is good"). X11, started as root from our
+# chroot (no logind); remote control by VNC to this very screen (macOS Screen Sharing), with a
+# password in /etc/hy300/vnc/passwd. Weston (hy300-weston) stays installed as the fallback.
+export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+export HOME=/root XDG_RUNTIME_DIR=/run/user/0
+L=/var/log/hy300
+# Two DRM devices: panfrost (render only) and the Rockchip display (the panel). Point X at the
+# one with the LVDS connector.
+# 26 Nov: X now starts seconds into the boot. Wait (up to 30 s) for the display device with the
+# LVDS connector and its /dev node instead of starting X on a guess and burning a restart.
+CARD=""
+n=0
+while [ "$n" -lt 30 ]; do
+	for c in /sys/class/drm/card*-LVDS-*; do [ -e "$c" ] && CARD=${c##*/} && CARD=${CARD%%-*} && break; done
+	[ -n "$CARD" ] && [ -e "/dev/dri/$CARD" ] && break
+	CARD=""; sleep 1; n=$((n + 1))
+done
+[ -n "$CARD" ] || echo "$(date) hy300-xfce: no LVDS display device after 30 s; trying card1" >> "$L/start.log"
+[ "$n" -gt 0 ] && echo "$(date) hy300-xfce: waited ${n}s for the display device" >> "$L/start.log"
+mkdir -p /etc/X11/xorg.conf.d
+cat > /etc/X11/xorg.conf.d/10-hy300.conf <<EOC
+# written by hy300-xfce at every start
+Section "Device"
+	Identifier "panel"
+	Driver "modesetting"
+	Option "kmsdev" "/dev/dri/${CARD:-card1}"
+	Option "AccelMethod" "glamor"
+EndSection
+Section "ServerFlags"
+	Option "BlankTime" "0"
+	Option "StandbyTime" "0"
+	Option "SuspendTime" "0"
+	Option "OffTime" "0"
+EndSection
+EOC
+echo "$(date) hy300-xfce: X on /dev/dri/${CARD:-card1}" >> "$L/start.log"
+exec xinit /usr/local/sbin/hy300-xfce-session -- /usr/bin/Xorg :0 vt1 -nolisten tcp -keeptty >> "$L/xorg-start.log" 2>&1

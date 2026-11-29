@@ -1,0 +1,241 @@
+# HY300 unit 2, kernel "mini": `make tinyconfig`, then these lines, applied with
+# scripts/config exactly like kernel.fragment (build.sh with VARIANT=mini).
+# build.sh re-reads every line with `scripts/config --state` after olddefconfig
+# and fails the build on any disagreement, so a line Kconfig dropped cannot pass.
+#
+# Why: the MaskROM second stage we can use takes about 8 MiB, and that payload
+# holds the kernel Image (uncompressed), the device tree, the vendor BL31 and a
+# stub. build.sh fails this variant if the Image, initramfs included, is larger
+# than 7,340,032 bytes (7.0 MiB).
+#
+# Format as kernel.fragment ("enable NAME", "disable NAME", "set-str NAME VALUE"),
+# plus "set-val NAME NUMBER" for integer options. tinyconfig starts with almost
+# everything off, so most lines here switch something ON; the "disable" lines
+# switch off defaults that turn on by themselves once their menu becomes visible
+# (other Rockchip SoCs' clock drivers, VT, the extra initramfs decompressors...).
+#
+# "# @step NAME" comments mark size steps. Image file bytes with every line up to
+# and including that step (6.18.65, 24 Nov 2026); sizes move in 64 KiB jumps
+# because arm64 aligns its segments, so small drivers can land in padding:
+#   tinyconfig alone 1,961,992   mmc        3,782,664   ikconfig  5,486,600
+#   platform         2,353,160   watchdog   3,913,736   debugfs   5,619,720
+#   console          3,102,728   initramfs  5,486,600   thermal   5,619,720 = the build
+#   userspace        3,305,480   qemu       5,486,600   (PL011 fits in padding)
+#   usb              3,508,232
+# The initramfs (busybox + memdump + rebootto + init, gzip -9) is 1,613,655 bytes of that.
+
+# @step platform
+# --- arm64, RK3326 (PX30 family), 4 cores, PSCI, GICv2, arch timer --------
+enable ARM64
+enable SMP
+enable HOTPLUG_CPU
+set-val NR_CPUS 4
+# 48-bit VA, 4 KiB pages, 4 table levels. (v1's defconfig has 52-bit + LPA2, which
+# the Cortex-A35 lacks, so v1 folds back to 48-bit at boot; here nothing to fold.)
+enable ARM64_VA_BITS_48
+disable ARM64_VA_BITS_52
+enable OF
+enable ARM_PSCI_FW
+enable ARM_GIC
+enable ARM_ARCH_TIMER
+enable ARCH_ROCKCHIP
+enable ROCKCHIP_TIMER
+enable COMMON_CLK
+enable COMMON_CLK_ROCKCHIP
+enable CLK_PX30
+disable CLK_RK3308
+disable CLK_RK3328
+disable CLK_RK3368
+disable CLK_RK3399
+disable CLK_RK3528
+disable CLK_RK3562
+disable CLK_RK3568
+disable CLK_RK3576
+disable CLK_RK3588
+enable PINCTRL_ROCKCHIP
+enable GPIOLIB
+enable GPIO_ROCKCHIP
+# No /dev/gpiochipN: nothing in userspace may drive a pin.
+disable GPIO_CDEV
+enable MFD_SYSCON
+enable PM
+enable ROCKCHIP_PM_DOMAINS
+# ROCKCHIP_PM_DOMAINS depends on the regulator CORE (6.18). The core alone has
+# no driver for any chip and cannot change a voltage; the PMIC driver stays off.
+enable REGULATOR
+disable REGULATOR_FIXED_VOLTAGE
+# The CRU's reset lines, as in v1: dw_mmc and the UART deassert/pulse their own.
+enable RESET_CONTROLLER
+
+# --- Nothing that can change a voltage or a frequency (rule 6) -------------
+# tinyconfig lets all of these really be off (v1's defconfig forced CPU_IDLE,
+# PM_DEVFREQ and ARM_SCMI_PROTOCOL on through other platforms).
+disable CPU_FREQ
+disable CPU_IDLE
+disable ARM_PSCI_CPUIDLE
+disable ARM_PSCI_CPUIDLE_DOMAIN
+disable PM_DEVFREQ
+disable ARM_SCMI_PROTOCOL
+disable MFD_RK8XX
+disable MFD_RK8XX_I2C
+disable MFD_RK8XX_SPI
+disable REGULATOR_RK808
+disable ROCKCHIP_IODOMAIN
+
+# --- Getting back to fastboot or Loader without touching storage -----------
+enable POWER_RESET
+enable REBOOT_MODE
+enable SYSCON_REBOOT_MODE
+
+# @step console
+# --- printk, TTY, the board's DesignWare 8250 UART2 (ttyS2) as console -----
+enable PRINTK
+enable PRINTK_TIME
+enable BUG
+enable TTY
+# disable VT  (27 Nov: VT enabled below for the unit 3 display path)
+enable UNIX98_PTYS
+disable LEGACY_PTYS
+enable SERIAL_8250
+enable SERIAL_8250_CONSOLE
+enable SERIAL_8250_DW
+enable MAGIC_SYSRQ
+
+# @step userspace
+# --- What init and busybox need ---------------------------------------------
+enable BINFMT_ELF
+# /init and park-maskrom are shell scripts: the kernel must run "#!" files.
+enable BINFMT_SCRIPT
+enable PROC_FS
+disable PROC_SYSCTL
+disable PROC_PAGE_MONITOR
+enable SYSFS
+enable DEVTMPFS
+enable DEVTMPFS_MOUNT
+enable SHMEM
+enable TMPFS
+enable DEVMEM
+enable STRICT_DEVMEM
+# init reads the watchdog and boot-mode registers, which drivers own.
+disable IO_STRICT_DEVMEM
+# No networking: init then builds an ACM-only gadget and runs no httpd.
+# (27 Nov: the mininet variant, linux/mininet.fragment, turns it on for unit 3's recovery restore.)
+disable NET
+
+# --- The safety arguments cannot be lost to the boot stub's (same as v1) -----
+enable CMDLINE_FORCE
+disable CMDLINE_FROM_BOOTLOADER
+set-str CMDLINE console=ttyAMA0 console=ttyS2,1500000n8 clk_ignore_unused pd_ignore_unused rdinit=/init loglevel=7 panic=5 cpuidle.off=1 hy300.cap=240
+
+# @step usb
+# --- Console over USB on the projector's own socket: device mode, ACM only ---
+enable USB_SUPPORT
+disable USB
+enable USB_GADGET
+enable USB_DWC2
+enable USB_DWC2_PERIPHERAL
+disable USB_DWC2_HOST
+disable USB_DWC2_DUAL_ROLE
+enable USB_ROLE_SWITCH
+enable EXTCON
+enable PHY_ROCKCHIP_INNO_USB2
+enable CONFIGFS_FS
+enable USB_LIBCOMPOSITE
+enable USB_CONFIGFS
+enable USB_CONFIGFS_ACM
+disable USB_CONFIGFS_NCM
+# Mass storage stays out (review #7): the eMMC must never reach the laptop's desktop.
+disable USB_CONFIGFS_MASS_STORAGE
+
+# @step mmc
+# --- eMMC, for the later read-only backup (v1's tree leaves it disabled) ----
+enable BLOCK
+enable MMC
+enable MMC_BLOCK
+set-val MMC_BLOCK_MINORS 32
+enable MMC_DW
+enable MMC_DW_PLTFM
+enable MMC_DW_ROCKCHIP
+disable IOSCHED_BFQ
+disable MQ_IOSCHED_DEADLINE
+disable MQ_IOSCHED_KYBER
+# Default-on once BLOCK/MMC exist. The power-sequence drivers can pulse an eMMC
+# reset GPIO (none is described, but they have no business here); no swap.
+disable PWRSEQ_EMMC
+disable PWRSEQ_SIMPLE
+disable SWAP
+
+# @step watchdog
+# --- A watchdog the boot stub started is pinged, never started by Linux ----
+enable WATCHDOG
+enable DW_WATCHDOG
+enable WATCHDOG_HANDLE_BOOT_ENABLED
+# The kernel pings a running watchdog only until userspace takes it over: cap that at
+# 60 s, so a kernel that hangs before init while its ping worker still runs on another
+# core is still reset (init's busybox watchdog opens it within seconds of boot).
+# Added 24 Nov afternoon; NOT in the mini2 Image (the 08:48 build, only init swapped).
+set-val WATCHDOG_OPEN_TIMEOUT 60
+
+# @step i2c
+# --- Phase 5 step 1: the PMIC's live registers, read with i2cget only ---------------
+# Inert with the v1 and v2 trees (check_dtb.py requires every i2c node disabled). The v3
+# tree enables only the PMIC's bus with no child node, so no PMIC driver can bind; busybox's
+# i2cget reads through /dev/i2c-N. Added 24 Nov afternoon; not in the mini2 Image.
+enable I2C
+enable I2C_CHARDEV
+enable I2C_RK3X
+
+# @step initramfs
+# --- Boot from an embedded, gzip-compressed initramfs; no modules -----------
+enable BLK_DEV_INITRD
+set-str INITRAMFS_SOURCE /build/initramfs.list
+enable RD_GZIP
+enable INITRAMFS_COMPRESSION_GZIP
+disable INITRAMFS_COMPRESSION_NONE
+disable RD_BZIP2
+disable RD_LZMA
+disable RD_XZ
+disable RD_LZO
+disable RD_LZ4
+disable RD_ZSTD
+disable MODULES
+
+# @step qemu
+# --- QEMU virt's UART, for the desk smoke test only (the board has none) ----
+enable SERIAL_AMBA_PL011
+enable SERIAL_AMBA_PL011_CONSOLE
+
+# --- Optional extras, as in v1 ------------------------------------------------
+# @step ikconfig
+# /proc/config.gz: init saves it as evidence, session.sh greps it.
+enable IKCONFIG
+enable IKCONFIG_PROC
+# @step debugfs
+# clk_summary: init saves it at start and after 10 min, session.sh greps it.
+enable DEBUG_FS
+disable BLK_DEBUG_FS
+# @step thermal
+# Inert with these trees: check_dtb.py requires the tsadc node to stay disabled.
+enable THERMAL
+enable THERMAL_OF
+enable ROCKCHIP_THERMAL
+
+# 27 Nov, unit 3: the display path, so a RAM-loaded kernel can light the panel and the lamp
+# (USB payloads are capped near 8 MiB, so the card kernel (12 MB) cannot be loaded that way).
+# No GPU, no logo, no input: VOP -> PX30 LVDS (DSI D-PHY in LVDS mode) -> panel-lvds, the lamp's
+# gpio-backlight (off at probe), and a framebuffer console on tty1 for a visible test.
+enable VT
+enable VT_CONSOLE
+enable DRM
+enable DRM_ROCKCHIP
+enable ROCKCHIP_VOP
+enable ROCKCHIP_LVDS
+enable PHY_ROCKCHIP_INNO_DSIDPHY
+enable DRM_PANEL_LVDS
+enable DRM_FBDEV_EMULATION
+enable FB_DEVICE
+enable FRAMEBUFFER_CONSOLE
+enable IOMMU_SUPPORT
+enable ROCKCHIP_IOMMU
+enable BACKLIGHT_CLASS_DEVICE
+enable BACKLIGHT_GPIO

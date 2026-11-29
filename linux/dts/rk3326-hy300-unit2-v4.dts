@@ -1,0 +1,31 @@
+// SPDX-License-Identifier: (GPL-2.0+ OR MIT)
+/*
+ * HY300 unit 2, bring-up v4: v2 (eMMC read-only) plus the SoC's temperature sensor, for
+ * sessions longer than a few minutes (the full backup).
+ *
+ * Why: on the MaskROM boot route nothing lights the lamp and nothing runs the fan (the
+ * vendor tree drives both from its panel driver: fan = GPIO0_C1), so what tells us a long
+ * session is safe is the SoC temperature itself. init reads thermal_zone0 and parks the
+ * board in MaskROM above its limit (80 C by default).
+ *
+ * The sensor's own over-temperature action is a reset through the CRU (mode 0) at the
+ * dtsi's 120 C, never the OTP pin: this node muxes no pin, because GPIO0_A6 is not known
+ * to be free on this board. Its assigned clock is the sensor's own 50 kHz conversion
+ * clock (a divider of its own); check_dtb.py --stage=v4 allows exactly that.
+ * The model keeps "eMMC read-only": init keys the read-only marking on those words.
+ */
+#include "rk3326-hy300-unit2-v2.dts"
+
+/ {
+	model = "HY300 projector unit 2 (RK3326) bring-up v4 (eMMC read-only, SoC temperature)";
+};
+
+&tsadc {
+	/delete-property/ pinctrl-names;
+	/delete-property/ pinctrl-0;
+	/delete-property/ pinctrl-1;
+	/delete-property/ pinctrl-2;
+	rockchip,hw-tshut-mode = <0>;
+	rockchip,hw-tshut-polarity = <0>;
+	status = "okay";
+};

@@ -1,0 +1,138 @@
+# Card variant (25 Nov): applied AFTER mini.fragment. The kernel boots from the SD card
+# (the boot ROM loads it), so the 7 MiB USB payload limit does not bind; MAX_IMAGE in
+# build.sh holds it to what the boot ROM was shown to load from a card.
+# A "semi-solid" base: filesystems for the card, USB networking to the laptop, and the
+# syscalls an ordinary userland (beyond BusyBox) expects.
+
+# userland basics that tinyconfig drops
+enable EXPERT
+enable MULTIUSER
+enable FUTEX
+enable EPOLL
+enable SIGNALFD
+enable TIMERFD
+enable EVENTFD
+enable POSIX_TIMERS
+enable AIO
+enable FILE_LOCKING
+enable ADVISE_SYSCALLS
+enable MEMBARRIER
+enable SYSVIPC
+enable POSIX_MQUEUE
+enable FHANDLE
+enable INOTIFY_USER
+enable CROSS_MEMORY_ATTACH
+enable PROC_SYSCTL
+enable UNIX98_PTYS
+enable HIGH_RES_TIMERS
+
+# filesystems on the card
+enable EXT4_FS
+enable EXT4_USE_FOR_EXT2
+enable FAT_FS
+enable VFAT_FS
+enable NLS
+enable NLS_CODEPAGE_437
+enable NLS_ISO8859_1
+enable BLK_DEV_LOOP
+enable MSDOS_PARTITION
+enable EFI_PARTITION
+enable PARTITION_ADVANCED
+
+# USB networking to the laptop (NCM next to the ACM console; IPv6 link-local needs no setup)
+enable NET
+enable UNIX
+enable INET
+enable IPV6
+enable NETDEVICES
+enable USB_CONFIGFS_NCM
+# raw packet sockets: BusyBox udhcpd sends its offers through them (25 Nov: no reply without)
+enable PACKET
+
+# command line: as mini, with NO session cap (hy300.cap=0; the owner, 26 Nov: the card should boot
+# to the desktop by itself, like an appliance). The fan is on from the tree at boot (seen
+# running for hours on 25 Nov) and init still parks the board in MaskROM at 80 C.
+# (25 Nov: a 4-hour cap, hy300.cap=14400, while the projector ran unattended.)
+set-str CMDLINE console=tty0 console=ttyAMA0 console=ttyS2,1500000n8 clk_ignore_unused pd_ignore_unused rdinit=/init loglevel=7 panic=5 cpuidle.off=1 hy300.cap=0 memtest=1
+
+# display (v7 tree): VOPB + IOMMU, LVDS encoder with the inno DSI D-PHY in LVDS mode,
+# panel-lvds, the lamp as gpio-backlight, and a framebuffer console with the boot logo so
+# the first picture needs no userland. The v6 tree enables none of these nodes, so this
+# kernel on the v6 tree must behave as before (tested that way first).
+enable VT
+enable VT_CONSOLE
+enable DRM
+enable DRM_ROCKCHIP
+enable ROCKCHIP_VOP
+enable ROCKCHIP_LVDS
+enable PHY_ROCKCHIP_INNO_DSIDPHY
+enable DRM_PANEL_LVDS
+enable DRM_FBDEV_EMULATION
+# /dev/fb0 for bin/fbplay (25 Nov: video streamed from the laptop)
+enable FB_DEVICE
+enable FRAMEBUFFER_CONSOLE
+enable LOGO
+enable LOGO_LINUX_CLUT224
+enable IOMMU_SUPPORT
+enable ROCKCHIP_IOMMU
+enable BACKLIGHT_CLASS_DEVICE
+enable BACKLIGHT_GPIO
+# (fonts: left to the default, which builds FONT_8x8 and FONT_8x16 when FONTS is off;
+#  scripts/config upper-cases names, so "FONT_8x16" cannot be set or checked from here)
+
+# Debian userland with a Weston desktop in a chroot (25 Nov): input events for libinput,
+# uinput (a virtual keyboard/mouse later), seccomp (sshd's sandbox)
+enable INPUT_EVDEV
+enable INPUT_MISC
+enable INPUT_UINPUT
+enable SECCOMP
+enable SECCOMP_FILTER
+
+# 25 Nov: the full 1 GiB (second rank) is described from now on; a one-pattern memory test of
+# all free RAM at every boot (memtest=1 on the command line) reserves and logs any bad area.
+enable MEMTEST
+
+# GPU (v8 tree): panfrost for the Mali-G31. It selects PM_DEVFREQ (mini turns that off); with
+# no OPP table in the tree panfrost runs without devfreq, at the boot clock.
+enable PM_DEVFREQ
+enable DRM_PANFROST
+
+# USB host as well as device (v9 tree, 25 Nov): hub, keyboard and mouse, USB Ethernet (the
+# common chips), USB sticks. init picks the role at boot.
+enable USB
+disable USB_DWC2_PERIPHERAL
+enable USB_DWC2_DUAL_ROLE
+enable HID_SUPPORT
+enable HID
+enable HID_GENERIC
+enable USB_HID
+enable USB_NET_DRIVERS
+enable USB_USBNET
+enable USB_NET_CDCETHER
+enable USB_NET_CDC_NCM
+enable USB_NET_AX8817X
+enable USB_NET_AX88179_178A
+enable USB_RTL8152
+enable USB_STORAGE
+enable SCSI
+enable BLK_DEV_SD
+enable EXFAT_FS
+enable NLS_UTF8
+
+# Wi-Fi module bus (v10 tree): the SDIO card's power sequence and its switched supply
+enable PWRSEQ_SIMPLE
+enable REGULATOR_FIXED_VOLTAGE
+
+# Wi-Fi + Bluetooth (25 Nov): the module on unit 1's board answers on SDIO as 1ffe:6621 =
+# Seekwave SWT6621S (chip SV6160LITE). Out-of-tree GPL driver github.com/retro98boy/swt6621s
+# (three modules, built by linux/wifi/build-swt6621s.sh against this kernel), so: modules,
+# cfg80211, Bluetooth core, the firmware loader.
+enable MODULES
+enable MODULE_UNLOAD
+enable WIRELESS
+enable CFG80211
+enable FW_LOADER
+enable BT
+enable RFKILL
+# rtc_time64_to_tm for the Seekwave Wi-Fi module (RTC_CLASS selects RTC_LIB; no RTC driver)
+enable RTC_CLASS
