@@ -500,4 +500,47 @@
 &i2c2 {
 	clock-frequency = <100000>;
 	status = "okay";
+
+	/*
+	 * HDMI input: an RK628F that turns HDMI into 4-lane MIPI CSI-2 (pins and address from the
+	 * vendor tree, read back on the board: register 0x200 = 0x20230321). Reset is pulled high
+	 * on the board (running); plug-detect is low while a source is plugged in.
+	 */
+	rk628: hdmi-bridge@50 {
+		compatible = "rockchip,rk628-csi-v4l2";
+		reg = <0x50>;
+		interrupt-parent = <&gpio3>;
+		interrupts = <RK_PB0 IRQ_TYPE_LEVEL_HIGH>;
+		reset-gpios = <&gpio3 RK_PB4 GPIO_ACTIVE_LOW>;
+		plugin-det-gpios = <&gpio3 RK_PB1 GPIO_ACTIVE_LOW>;
+
+		port {
+			rk628_out: endpoint {
+				remote-endpoint = <&isp_in_hdmi>;
+				data-lanes = <1 2 3 4>;
+			};
+		};
+	};
+};
+
+/* The camera interface that receives the bridge's MIPI CSI-2: D-PHY, ISP and its IOMMU. */
+&csi_dphy {
+	status = "okay";
+};
+
+&isp_mmu {
+	status = "okay";
+};
+
+&isp {
+	status = "okay";
+
+	ports {
+		port@0 {
+			isp_in_hdmi: endpoint {
+				remote-endpoint = <&rk628_out>;
+				data-lanes = <1 2 3 4>;
+			};
+		};
+	};
 };

@@ -15,16 +15,22 @@
 /gpu@ff400000
 /i2c@ff180000
 /i2c@ff1a0000
+/i2c@ff1a0000/hdmi-bridge@50
 /interrupt-controller@ff131000
 /iommu@ff460f00
+/iommu@ff4a8000
 /ir-receiver
+/isp@ff4a0000
 /lamp
 /leds
+/mmc@ff370000
+/mmc@ff380000
 /mmc@ff390000
 /opp-table-0
 /opp-table-1
 /panel
 /phy@ff2e0000
+/phy@ff2f0000
 /pinctrl
 /pinctrl/gpio@ff040000
 /pinctrl/gpio@ff250000
@@ -53,6 +59,7 @@
 /qos@ff550180
 /qos@ff558000
 /qos@ff558080
+/sdio-pwrseq
 /serial@ff160000
 /syscon@ff010000
 /syscon@ff010000/reboot-mode
@@ -67,6 +74,3 @@
 /vop@ff460000
 /watchdog@ff1e0000
 /xin24m
-/mmc@ff370000
-/mmc@ff380000
-/sdio-pwrseq
