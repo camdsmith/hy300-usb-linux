@@ -22,7 +22,8 @@
 #
 #   STEPS="kernel wifi rootfs package image"   (the default) runs those steps, in that order
 #   AUTHKEY="ssh-ed25519 AAAA..."              optional: one ssh public key for root on the stick
-#   WIFI_CONF=/path/to/wpa_supplicant.conf     optional: Wi-Fi settings to build in (ssid and psk)
+#   WIFI_CONF=/path/to/wpa_supplicant.conf     optional: Wi-Fi settings to build in (ssid and psk);
+#                                              scripts/wifi-settings.sh makes the file
 #   HY300_OTA_KEY=... HY300_OTA_CERT=...       optional: use your own copy of the test key instead
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")"; TOP=$PWD
@@ -164,5 +165,6 @@ if has image; then
 	say "done"
 	cat "$OUT/BUILD-INFO.txt"
 	echo
-	echo "Write out/hy300-usb-linux.img.xz to a USB stick of 8 GB or more (balenaEtcher reads .xz directly)."
+	echo "Write out/hy300-usb-linux.img.xz to a USB stick of 8 GB or more: scripts/write-stick.sh writes and"
+	echo "checks it from a terminal (macOS, Linux); balenaEtcher reads the .xz directly too."
 fi

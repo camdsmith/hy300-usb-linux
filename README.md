@@ -37,6 +37,9 @@ If it is the wrong projector, nothing is written to it, and the stick leaves a n
 1. Download `hy300-usb-linux-*.img.xz` from the [Releases](../../releases) page. You can also
    [build it yourself](#build-it-yourself).
 2. Write it to the stick with [balenaEtcher](https://etcher.balena.io) or Raspberry Pi Imager.
+   If you have this repository on a Mac or a Linux computer, `scripts/write-stick.sh IMAGE` does
+   it from a terminal and reads the stick back afterwards to check it
+   ([more below](#writing-the-stick-from-a-terminal)).
 3. Start the projector as you normally would and wait for Android's home screen. Then plug the
    stick in.
 4. Wait. Android says **System update**. The projector restarts and says **Installing system
@@ -231,10 +234,32 @@ Options:
 
 - `AUTHKEY="ssh-ed25519 AAAA..."` puts one ssh public key in for root.
 - `WIFI_CONF=/path/to/wpa_supplicant.conf` builds your Wi-Fi settings in, so the projector joins
-  your network by itself. The file needs a network block with an `ssid=` and a `psk=` line. An
-  image built with either option is yours alone: do not share it.
+  your network by itself. The file needs a network block with an `ssid=` and a `psk=` line;
+  `scripts/wifi-settings.sh private/wifi.conf` asks for the network's name and password and
+  makes one, holding a key worked out from the password and not the password. An image built
+  with either option is yours alone: do not share it.
 - `HY300_OTA_KEY=... HY300_OTA_CERT=...` uses your own copy of the test key instead of downloading
   it.
+
+### Writing the stick from a terminal
+
+```sh
+scripts/write-stick.sh                         # the image in out/; it finds the stick and asks first
+scripts/write-stick.sh some-image.img.xz       # another image
+scripts/write-stick.sh --check IMAGE DISK      # only compare a stick with an image
+```
+
+It works on macOS and Linux and needs python3 and your password (sudo). It only accepts a
+removable USB disk of 7 GB to 300 GB, never the disk the computer runs from, shows the stick it
+found and makes you type its name before anything is erased. After writing it reads the stick
+back and compares it with the image, area by area. A Mac mounts the stick the moment the write
+ends and changes a few sectors of the small partition's bookkeeping; the check allows for that
+and says so.
+
+How far this is tested: against stand-in files (`scripts/test-write-stick.sh`, on a Mac and on
+Linux), and by pointing it at the internal disks of a Mac and a Linux laptop, which it refused.
+It has not written a real stick yet; the sticks so far were written with an older script of the
+same design.
 
 ### Testing without a projector
 
@@ -246,6 +271,9 @@ CAP_TOKEN=hy300.cap=3600 QEMU_TEST=u3stick linux/qemu-smoke.sh out/linux-desk3/I
 # projector as stock.img and an older recovery image of this project as old.img (neither is in the repo).
 docker run --rm --network none -v "$PWD/out/stickboot:/pkg:ro" -v "$PWD/linux/usbinstall:/src:ro" \
   -v "$PWD/stock.img:/stock.img:ro" -v "$PWD/old.img:/old.img:ro" hy300-build:arm64 sh /src/test-stickboot.sh
+
+# the stick writer and the Wi-Fi settings script, on stand-in files (no stick, no password)
+scripts/test-write-stick.sh
 
 # the script that makes the stick ready for the next start, on small stand-in FAT images
 docker run --rm --privileged --network none -v "$PWD/linux:/src:ro" hy300-build:arm64 sh /src/usbinstall/test-rearm.sh
@@ -281,7 +309,7 @@ The file names come from the test projectors. "unit3" is the TXCZ board this gui
 | `linux/usbinstall/` | the stick package: `hy300-stickboot.sh` (runs in the stock recovery), `reboot-recovery.c`, the builders and a desk test |
 | `linux/wifi/` | builds the Seekwave Wi-Fi and Bluetooth driver |
 | `linux/hdmiin/` | the HDMI input chip's driver (RK628F) and how it was tested |
-| `scripts/` | tools for Android boot images and update zips, and the stick image builder |
+| `scripts/` | tools for Android boot images and update zips, the stick image builder, and `write-stick.sh` and `wifi-settings.sh` for writing a stick and for a private image's Wi-Fi settings |
 
 ## Licence
 

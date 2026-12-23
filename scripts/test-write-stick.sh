@@ -1,0 +1,93 @@
+#!/usr/bin/env bash
+# Desk test of scripts/write-stick.sh, scripts/stickio.py and scripts/wifi-settings.sh.
+# No USB stick and no password needed: an ordinary file stands in for the stick
+# (HY300_STICK_TEST_FILE), and a few megabytes of made-up data stand in for the image.
+# What it cannot test is the choosing of a real disk; see the README for what was tried by hand.
+#   scripts/test-write-stick.sh
+set -uo pipefail
+HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
+pass=0; fail=0
+ok() { if eval "$2"; then echo "  ok   $1"; pass=$((pass + 1)); else echo "  FAIL $1"; fail=$((fail + 1)); fi; }
+
+# a stand-in image: partition table, partition 1 at sector 2048 (2 MiB), partition 2 after it (3 MiB)
+python3 - "$T/image.img" <<'PY'
+import os, struct, sys
+mib = 1 << 20
+img = bytearray(os.urandom(6 * mib))
+img[:mib] = bytes(mib)
+def entry(start, count, kind):
+    return struct.pack("<B3sB3sII", 0, b"\0\0\0", kind, b"\0\0\0", start, count)
+img[446:462] = entry(2048, 4096, 0x0c)
+img[462:478] = entry(6144, 6144, 0x83)
+img[510:512] = b"\x55\xaa"
+open(sys.argv[1], "wb").write(img)
+PY
+xz -k -1 "$T/image.img" 2>/dev/null || python3 -c 'import lzma,sys; open(sys.argv[1]+".xz","wb").write(lzma.compress(open(sys.argv[1],"rb").read()))' "$T/image.img"
+IMG=$T/image.img
+stick() { head -c $((${1:-8} * 1048576)) /dev/zero > "$T/stick"; }
+same() { head -c "$(wc -c < "$IMG" | tr -d ' ')" "$T/stick" | cmp -s - "$IMG"; }
+poke() { printf 'XX' | dd of="$T/stick" bs=1 seek="$1" conv=notrunc 2>/dev/null; }
+# run [arguments]: the answer typed at the "type the disk name" question is $ANSWER
+ANSWER=teststick; RC=0
+run() { HY300_STICK_TEST_FILE=$T/stick "$HERE/write-stick.sh" "$@" > "$T/out" 2>&1 <<< "$ANSWER"; RC=$?; }
+
+echo "A. write and check"
+stick; run "$IMG"
+ok "exit 0" '[ $RC = 0 ]'
+ok "the stick holds the image" same
+ok "says it matches exactly" 'grep -q "matches the image exactly" $T/out'
+
+echo "B. the same from the .xz image"
+stick; run "$IMG.xz"
+ok "exit 0 and the stick holds the image" '[ $RC = 0 ] && same'
+
+echo "C. the wrong name typed at the question"
+stick; ANSWER=no run "$IMG"
+ok "stopped, nothing written" '[ $RC = 1 ] && grep -q "nothing written" $T/out && ! same'
+
+echo "D. a stick too small for the image"
+stick 4; run "$IMG"
+ok "refused, nothing written" '[ $RC = 1 ] && grep -q "too small" $T/out && [ "$(tr -d "\000" < $T/stick | wc -c)" -eq 0 ]'
+
+echo "E. a file that is not a stick image"
+stick; head -c 3000000 /dev/urandom > "$T/junk.img"; run "$T/junk.img"
+ok "refused, nothing written" '[ $RC = 1 ] && grep -q "not a stick image" $T/out && [ "$(tr -d "\000" < $T/stick | wc -c)" -eq 0 ]'
+
+echo "F. check only: a good stick"
+stick; run "$IMG"; run --check "$IMG" teststick
+ok "exit 0, exact match" '[ $RC = 0 ] && grep -q "matches the image exactly" $T/out'
+
+echo "G. check only: three changed sectors in partition 1 (what a Mac does when it mounts the stick)"
+poke $((2048 * 512 + 3)); poke $((2060 * 512)); poke $((3000 * 512 + 100)); run --check "$IMG" teststick
+ok "still good, and says why" '[ $RC = 0 ] && grep -q "3 of 4096 sectors differ" $T/out && grep -q "bookkeeping" $T/out'
+
+echo "H. check only: one changed byte in partition 2"
+poke $((7000 * 512 + 9)); run --check "$IMG" teststick
+ok "not good, exit 5" '[ $RC = 5 ] && grep -q "NOT GOOD" $T/out && grep -q "partition 2 (the Linux system): DIFFERS" $T/out'
+
+echo "I. check only: one changed byte in the partition table"
+stick; run "$IMG"; poke 450; run --check "$IMG" teststick
+ok "not good, exit 5" '[ $RC = 5 ] && grep -q "partition table (first megabyte): DIFFERS" $T/out'
+
+echo "J. check only: a stick that stops early"
+stick; run "$IMG"; head -c 5000000 "$T/stick" > "$T/s2" && mv "$T/s2" "$T/stick"; run --check "$IMG" teststick
+ok "not checked to the end, exit 6" '[ $RC = 6 ] && grep -q "NOT CHECKED TO THE END" $T/out'
+
+echo "K. Wi-Fi settings file"
+W=$T/wifi/home.conf
+printf 'IEEE\npassword\npassword\n' | "$HERE/wifi-settings.sh" "$W" > "$T/out" 2>&1; RC=$?
+ok "saved, readable by the owner only" '[ $RC = 0 ] && [ "$(stat -c %a "$W" 2>/dev/null || stat -f %Lp "$W")" = 600 ]'
+ok "the key is the standard one for that name and password" 'grep -q "psk=f42c6fc52df0ebef9ebb4b90b38a5f902e83fe1b135a70e23aed762e9710a12e" "$W" && grep -q "ssid=49454545" "$W"'
+ok "the password itself is not in the file" '! grep -q password "$W"'
+printf 'IEEE\npassword\npasswerd\nlongenough\nlongenough\n' | "$HERE/wifi-settings.sh" "$T/wifi/two.conf" > "$T/out" 2>&1; RC=$?
+ok "asks again when the two passwords differ" '[ $RC = 0 ] && grep -q "did not match" $T/out && [ -f $T/wifi/two.conf ]'
+printf 'IEEE\nshort\nshort\n' | "$HERE/wifi-settings.sh" "$T/wifi/bad.conf" > "$T/out" 2>&1; RC=$?
+ok "a password under 8 characters saves nothing" '[ $RC = 1 ] && [ ! -e $T/wifi/bad.conf ] && [ ! -e $T/wifi/bad.conf.new ]'
+if git -C "$HERE" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
+	printf 'IEEE\npassword\npassword\n' | "$HERE/wifi-settings.sh" "$HERE/wifi-test.conf" > "$T/out" 2>&1; RC=$?
+	ok "refuses a place inside the repository that git would pick up" '[ $RC = 1 ] && [ ! -e "$HERE/wifi-test.conf" ] && grep -q "inside a git repository" $T/out'
+fi
+
+echo "result: $pass passed, $fail failed"
+[ "$fail" = 0 ]

@@ -8,3 +8,4 @@ testkey.*
 *.key
 *.ext4*
 *.zip
+/private/
