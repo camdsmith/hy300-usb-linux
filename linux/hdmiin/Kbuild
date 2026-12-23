@@ -1,7 +1,11 @@
 # HDMI input bridge RK628(D/F) -> MIPI CSI-2, from Rockchip's BSP (GPL-2.0), adapted to mainline
 obj-m += rk628-hdmiin.o
 rk628-hdmiin-objs := rk628.o rk628_cru.o rk628_hdmirx.o rk628_combrxphy.o rk628_combtxphy.o \
-	rk628_mipi_dphy.o rk628_post_process.o rk628_dsi.o rk628_csi_v4l2.o compat/regmap-i2c.o
+	rk628_mipi_dphy.o rk628_post_process.o rk628_dsi.o rk628_csi_v4l2.o
 ccflags-y += -I$(src)/compat
-# this kernel is built without REGMAP_I2C: carry the kernel's own regmap-i2c.c in the module
+# A kernel built without REGMAP_I2C (or with it as a module that is not installed): carry the
+# kernel's own regmap-i2c.c in this module. With REGMAP_I2C=y the kernel already has it.
+ifneq ($(CONFIG_REGMAP_I2C),y)
+rk628-hdmiin-objs += compat/regmap-i2c.o
 CFLAGS_compat/regmap-i2c.o += -I$(srctree)/drivers/base/regmap
+endif
