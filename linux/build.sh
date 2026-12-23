@@ -172,7 +172,12 @@ while read -r act name val; do
 		set-str|set-val) [ "$got" = "$val" ] || { echo "CONFIG_$name wanted $val, got $got"; fail=1; };;
 	esac
 done < "$B/fragment.merged"
-for must_off in CPUFREQ_DT ARM_PSCI_CPUIDLE REGULATOR_RK808 MFD_RK8XX ROCKCHIP_IODOMAIN; do
+# ROCKCHIP_IODOMAIN sets pin voltages from the tree, and a wrong one can damage the processor. It
+# stays off in every kernel but the TXCZ board's (desk3), whose tree gives one entry, copied from
+# that board's vendor tree: VCCIO1 at 1.8 V (checked below, after the trees are built).
+MUST_OFF="CPUFREQ_DT ARM_PSCI_CPUIDLE REGULATOR_RK808 MFD_RK8XX"
+[ "$VARIANT" = desk3 ] || MUST_OFF="$MUST_OFF ROCKCHIP_IODOMAIN"
+for must_off in $MUST_OFF; do
 	got=$("${CFG[@]}" --state "$must_off")
 	case "$got" in n|undef) ;; *) echo "CONFIG_$must_off must be off, got $got"; fail=1;; esac
 done
@@ -194,6 +199,16 @@ python3 -I "$SRC/check_dtb.py" "$OUT/rk3326-hy300-unit2.dtb" --print-enabled > "
 if [ -f "$OUT/rk3326-hy300-unit3.dtb" ] && [ -f "$SRC/dtb-allowlist-unit3.txt" ]; then
 	python3 -I "$SRC/check_dtb.py" "$OUT/rk3326-hy300-unit3.dtb" --print-enabled > "$OUT/enabled-nodes-unit3.txt"
 	python3 -I "$SRC/check_dtb.py" "$OUT/rk3326-hy300-unit3.dtb" "$SRC/dtb-allowlist-unit3.txt" --allowlist-only || { echo "unit 3 tree does not match its allowlist"; exit 1; }
+	# Pin voltages: the TXCZ tree may name exactly one pin group, VCCIO1, and no other tree any.
+	for t in "$OUT"/rk3326-hy300-*.dtb; do
+		sup=$("$KO/scripts/dtc/dtc" -I dtb -O dts "$t" 2>/dev/null | { grep -oE 'vccio[0-9a-z-]*-supply|pmuio[0-9]-supply' || true; } | sort -u | tr '\n' ' ')
+		case "$(basename "$t")" in
+		rk3326-hy300-unit3.dtb|rk3326-hy300-unit3-card.dtb) want="vccio1-supply ";;
+		*) want="";;
+		esac
+		[ "$sup" = "$want" ] || { echo "$(basename "$t"): pin-voltage entries are '$sup', must be '$want'"; exit 1; }
+	done
+	echo "pin-voltage entries: OK (VCCIO1 in the TXCZ trees, none elsewhere)"
 	if [ -f "$OUT/rk3326-hy300-unit3-card.dtb" ] && [ -f "$SRC/dtb-allowlist-unit3-card.txt" ]; then
 		python3 -I "$SRC/check_dtb.py" "$OUT/rk3326-hy300-unit3-card.dtb" "$SRC/dtb-allowlist-unit3-card.txt" --allowlist-only || { echo "unit 3 card tree does not match its allowlist"; exit 1; }
 	fi

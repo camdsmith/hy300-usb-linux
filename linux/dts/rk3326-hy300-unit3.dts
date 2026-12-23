@@ -18,9 +18,12 @@
  *   - nothing here is a driver the vendor U-Boot has (no pwm-backlight, no regulator, no
  *     PMIC, no "simple-panel", no display route), so U-Boot drives no pin from this tree.
  *
- * Do no harm, as on the Q2707 trees: no PMIC, no regulator, no io-domains, no cpufreq/OPP, no cpuidle;
- * the clock controllers keep what the bootloader set (assigned-clocks removed). The CPU
- * supply (vdd_arm, a PWM regulator on PWM0 = GPIO0_B7) and PWM0 are never touched.
+ * Do no harm, as on the Q2707 trees: no PMIC, no cpufreq/OPP, no cpuidle; the clock controllers
+ * keep what the bootloader set (assigned-clocks removed). The CPU supply (vdd_arm, a PWM
+ * regulator on PWM0 = GPIO0_B7) and PWM0 are never touched. One regulator and one io-domains
+ * entry are here, both copied from the vendor tree and neither switching anything: the fixed
+ * 1.8 V rail and "VCCIO1 runs at 1.8 V" (see &io_domains). Every other pin group keeps the
+ * voltage setting the bootloader left.
  *
  * GPIOs this tree drives (each one as the vendor tree / vendor U-Boot uses it):
  *   GPIO0_B3 fan     hog, output high = fan on (vendor gpio-leds "Fan_h", active high,
@@ -128,6 +131,19 @@
 	 * The vendor tree gives no width-mm/height-mm (the binding wants them; DRM then reports 0 mm).
 	 * Not linked to the lamp: a modeset must never light it.
 	 */
+	/*
+	 * The board's fixed 1.8 V rail, as the vendor tree has it. Nothing switches it. It is
+	 * here so that &io_domains can say which voltage the VCCIO1 pins run at.
+	 */
+	vcc_1v8: vcc-1v8 {
+		compatible = "regulator-fixed";
+		regulator-name = "vcc_1v8";
+		regulator-min-microvolt = <1800000>;
+		regulator-max-microvolt = <1800000>;
+		regulator-always-on;
+		regulator-boot-on;
+	};
+
 	sdio_pwrseq: sdio-pwrseq {
 		compatible = "mmc-pwrseq-simple";
 		reset-gpios = <&gpio0 RK_PA2 GPIO_ACTIVE_LOW>;
@@ -176,30 +192,40 @@
 };
 
 /*
- * The Wi-Fi/Bluetooth module's SDIO bus, so the chip can be identified (this board's vendor
- * tree says AP6330, but its Bluetooth settings say Realtek: the SDIO ID decides). From the vendor
- * tree: SDIO ff380000, 4-bit; /sdio-pwrseq = mmc-pwrseq-simple, reset GPIO0_A2 active low
- * (WL_REG_ON), post-power-on 300 ms; no supply switch and no reference clock (its rfkill driver:
- * "ref_wifi_clk not found"). As on the Q2707 board: 25 MHz, high speed, no UHS, no 1.8 V switching.
- * 4-bit gives CRC errors (-84) on every data read (the chip ID read fails), with mainline's pin
- * settings and with the vendor's (pull-up, 8 mA). 1-bit works: SV6160LITE identified, wlan0,
- * 44 networks in a scan, Bluetooth answers (chip 0x5302). So 1-bit, with the vendor's pin settings
- * (the tested combination). A data line DAT1..3 or the 4-bit switch is the open question.
+ * The Wi-Fi/Bluetooth module's SDIO bus (the chip is a Seekwave SWT6621S: SV6160LITE, Bluetooth
+ * chip 0x5302; the vendor tree says AP6330, the SDIO ID decides). From the vendor tree: SDIO
+ * ff380000, 4-bit, 100 MHz, SDR104; /sdio-pwrseq = mmc-pwrseq-simple, reset GPIO0_A2 active low
+ * (WL_REG_ON), post-power-on 300 ms; no supply switch and no reference clock.
+ *
+ * These pins (the VCCIO1 group) run at 1.8 V on this board. With the group left in its 3.3 V
+ * setting, 4-bit gave CRC errors (-84) on every data read and only 1-bit at 25 MHz worked
+ * (about 20 Mbit/s of Wi-Fi). With the group set to 1.8 V (&io_domains below) the vendor's own
+ * mode works: 4-bit, SDR104 at 100 MHz, no errors, about 50 Mbit/s measured. The two go
+ * together: this node needs a kernel with ROCKCHIP_IODOMAIN (linux/desk3.fragment).
  */
 &sdio {
-	bus-width = <1>;
-	max-frequency = <25000000>;
+	bus-width = <4>;
+	max-frequency = <100000000>;
 	pinctrl-names = "default";
-	/* all four data pins muxed, as tested: in 1-bit SDIO, DAT1 is the card's interrupt line */
 	pinctrl-0 = <&sdio_clk_8ma &sdio_cmd_8ma &sdio_bus4_8ma>;
 	cap-sd-highspeed;
+	sd-uhs-sdr104;
 	cap-sdio-irq;
 	keep-power-in-suspend;
 	non-removable;
 	no-sd;
 	no-mmc;
-	no-1-8-v;
 	mmc-pwrseq = <&sdio_pwrseq>;
+	status = "okay";
+};
+
+/*
+ * Pin voltage: only VCCIO1 (the Wi-Fi module's SDIO pins) is given, 1.8 V as in the vendor tree
+ * (vccio1-supply = vcc_1v8). The bootloader leaves that group in its 3.3 V setting, which is what
+ * broke 4-bit SDIO. The other groups are not listed, so the kernel leaves their settings alone.
+ */
+&io_domains {
+	vccio1-supply = <&vcc_1v8>;
 	status = "okay";
 };
 

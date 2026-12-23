@@ -69,6 +69,7 @@
 /syscon@ff010000
 /syscon@ff010000/reboot-mode
 /syscon@ff140000
+/syscon@ff140000/io-domains
 /syscon@ff140000/lvds
 /syscon@ff2c0000
 /syscon@ff2c0000/usb2phy@100
@@ -76,6 +77,7 @@
 /timer@ff210000
 /tsadc@ff280000
 /usb@ff300000
+/vcc-1v8
 /vop@ff460000
 /watchdog@ff1e0000
 /xin24m

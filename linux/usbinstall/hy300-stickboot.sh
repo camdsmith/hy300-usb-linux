@@ -6,6 +6,7 @@
 #   1. find the stick (USB socket to host, mount its FAT partition)
 #   2. the board this image is built for only: device rk3326_sgo, device-tree model "Rockchip rk3326 ai
 #      voice assistant evb v11 board" with the TXCZ fan line /leds/Fan_h (other HY300 boards: refuse)
+#      and its own tree running the Wi-Fi pins at 1.8 V, as our Linux will set them (otherwise: refuse)
 #   3. `recovery` must hold this projector's own Android recovery (an Android boot image with a ramdisk)
 #      or ours (@IMG_SHA_SHORT@); an older Linux image or anything else: refuse
 #   4. Android's: save it to the stick first (hy300-linux/stock-recovery-SERIAL.img, read twice, its sha256
@@ -80,6 +81,18 @@ MODEL=$(tr -d '\000' < "$DT/model" 2>/dev/null)
 say "device $DEV, board '$MODEL', serial $SER"
 [ "$DEV" = rk3326_sgo ] || die "not the rk3326_sgo firmware this image is built for (device $DEV)"
 [ "$MODEL" = "$BOARD_MODEL" ] && [ -d "$DT/leds/Fan_h" ] || die "not the HY300 TXCZ board this image is built for: its pins differ"
+# Our Linux sets the Wi-Fi module's pins (the VCCIO1 group) to 1.8 V, because this board's own
+# device tree says that group runs at 1.8 V. A wrong pin voltage can damage the processor, so
+# check that this projector's own tree says so too: its io-domains entry vccio1-supply must point
+# at a regulator of exactly 1800000 microvolts.
+V18=$(printf '\000\033\167\100' | sha); WANT=$(sha < "$DT/syscon@ff140000/io-domains/vccio1-supply" 2>/dev/null); VCCIO1=""
+for n in "$DT"/*/; do
+	[ -f "${n}phandle" ] && [ "$(sha < "${n}phandle")" = "$WANT" ] || continue
+	[ "$(sha < "${n}regulator-max-microvolt" 2>/dev/null)" = "$V18" ] &&
+		[ "$(sha < "${n}regulator-min-microvolt" 2>/dev/null)" = "$V18" ] && VCCIO1=1.8
+done
+[ "$VCCIO1" = 1.8 ] || die "this projector's own settings do not say its Wi-Fi pins run at 1.8 V: not the board this image is built for"
+say "Wi-Fi pins: 1.8 V in this projector's own settings"
 
 # --- 3. partitions and files, all checked before anything is written
 BN=""

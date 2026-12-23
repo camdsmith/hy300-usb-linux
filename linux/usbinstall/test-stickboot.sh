@@ -34,6 +34,15 @@ setup() {
 	[ "${3:-}" = keep ] || { rm -rf /mnt/media_rw; mkdir -p $S; cp -r $B/stick/. $S/; }
 	mkdir -p $C/by-name /tmp/dt/leds/Fan_h
 	printf 'Rockchip rk3326 ai voice assistant evb v11 board\000' > /tmp/dt/model
+	# as the real tree: io-domains vccio1-supply -> the 1.8 V regulator (phandle 0x4a); a 3.3 V one beside it
+	mkdir -p /tmp/dt/syscon@ff140000/io-domains /tmp/dt/vcc-1v8 /tmp/dt/vcc-3v3
+	printf '\000\000\000\112' > /tmp/dt/syscon@ff140000/io-domains/vccio1-supply
+	printf '\000\000\000\112' > /tmp/dt/vcc-1v8/phandle
+	printf '\000\033\167\100' > /tmp/dt/vcc-1v8/regulator-min-microvolt
+	printf '\000\033\167\100' > /tmp/dt/vcc-1v8/regulator-max-microvolt
+	printf '\000\000\000\113' > /tmp/dt/vcc-3v3/phandle
+	printf '\000\062\132\240' > /tmp/dt/vcc-3v3/regulator-min-microvolt
+	printf '\000\062\132\240' > /tmp/dt/vcc-3v3/regulator-max-microvolt
 	case "$2" in
 	stock) cp /stock.img $C/rec.img;;
 	ours) cp $B/stick/hy300-linux/u3rec.img $C/rec.img;;
@@ -91,6 +100,14 @@ ok "refused, untouched, retired" '[ $RC = 1 ] && grep -q "not the HY300 TXCZ boa
 echo "D2. same model text but no TXCZ fan line"
 setup D2 stock; rm -rf /tmp/dt/leds/Fan_h; run
 ok "refused, untouched" '[ $RC = 1 ] && grep -q "not the HY300 TXCZ board" $C/out.txt && unchanged && ! restarted'
+
+echo "D3. its own tree runs the Wi-Fi pins at 3.3 V"
+setup D3 stock; printf '\000\000\000\113' > /tmp/dt/syscon@ff140000/io-domains/vccio1-supply; run
+ok "refused, untouched, retired" '[ $RC = 1 ] && grep -q "do not say its Wi-Fi pins run at 1.8 V" $C/out.txt && unchanged && ! restarted && retired'
+
+echo "D4. its own tree says nothing about the Wi-Fi pins' voltage"
+setup D4 stock; rm -rf /tmp/dt/syscon@ff140000; run
+ok "refused, untouched" '[ $RC = 1 ] && grep -q "do not say its Wi-Fi pins run at 1.8 V" $C/out.txt && unchanged && ! restarted'
 
 echo "E. other firmware (device name)"
 setup E stock; run T_DEV=rk3326_go

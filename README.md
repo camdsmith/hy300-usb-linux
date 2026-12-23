@@ -111,6 +111,11 @@ Should work, but not tested yet:
   not been tried, and there is no desktop tool for it yet
 - a keyboard and a mouse through a USB hub (a wireless keyboard and mouse receiver plugged
   straight into the socket works, on a projector with Linux installed)
+- Wi-Fi at full speed. The Wi-Fi chip's connection to the processor now runs the way Android
+  runs it (four data lines at 100 MHz, where it used one line at 25 MHz), and a plain download
+  test went from about 20 Mbit/s to about 55. That was measured with the new kernel started
+  from RAM on a projector with Linux installed; it has not been through a start from the stick
+  yet
 - turning the picture over for a ceiling mount: the tilt sensor reads correctly with the
   projector the right way up (`hy300-tilt` in a terminal), and `hy300-tilt watch` turns the
   picture over when it reads upside down, but no projector has been turned over to try it
@@ -121,7 +126,6 @@ Not working yet:
   path from the chip to the screen works, but the chip does not yet lock onto a real HDMI
   signal (see `linux/hdmiin/`)
 - the remote's power button and three of its other buttons
-- Wi-Fi at full speed (it uses one of its four data lines for now)
 - the clock, until Wi-Fi connects (the projector has no clock battery)
 
 Under the bonnet it is mainline Linux 6.18, Debian 13 and the Xfce desktop, with the panfrost
@@ -164,7 +168,10 @@ and it never accepts passwords.
    few minutes to put it back), that recovery runs the package
    (`linux/usbinstall/hy300-stickboot.sh`) as root. The package checks the board, finds the stick,
    saves the projector's recovery the first time, writes the Linux kernel into `recovery`, reads it
-   back and clears the message.
+   back and clears the message. The board check is the firmware's name, the board's name, its fan
+   line, and that the projector's own settings run the Wi-Fi chip's pins at 1.8 V. This Linux sets
+   those pins to 1.8 V, and a wrong pin voltage can damage a processor, so a projector that says
+   anything else is left alone.
 3. The package then renames itself to `txupdate-pending.zip`, so it cannot run twice in a row, and
    restarts once into `recovery` through the chip's boot-mode register. It does not use Android's
    `reboot recovery` command. That command leaves a boot message behind that would send every later

@@ -49,6 +49,9 @@ enable SND_SOC_ES7134
 # /sys/bus/iio.
 enable IIO
 enable STK8BA50
+# Pin voltage for the Wi-Fi module's SDIO bus: the TXCZ tree says VCCIO1 runs at 1.8 V, and this
+# driver writes that into the processor. Without it the bus only works on one data line.
+enable ROCKCHIP_IODOMAIN
 # The same kernel also goes into the TXCZ board's `recovery` partition (the USB-stick route):
 # the vendor U-Boot puts it at 0x00280000 whatever the header says, so it must relocate
 # itself. init tells the two starts apart by U-Boot's androidboot.storagemedia= in /chosen/bootargs
