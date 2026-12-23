@@ -62,6 +62,21 @@ without the stick does the same.
 Open a terminal and type `hy300-wifi`. It asks for your network's name and password. The password
 is saved on the stick and nowhere else.
 
+### Installing it on the projector (experimental)
+
+Linux can also be copied onto the projector's own storage, so it starts with no stick in and the
+USB socket is free for a keyboard or mouse. Start from the stick, open a terminal and run
+`hy300-install`.
+
+- It erases Android's apps and settings on that projector. Android itself and the bootloader are
+  not touched.
+- After it, every start is Linux. If the stick is in at power-on, the projector starts from the
+  stick instead, so keep the stick: it is the way in if the installed system ever fails to start.
+- `hy300-android` is meant to bring Android back: it puts Android's own recovery back and has it
+  reset its data. **That way back has been written but not yet run on a real projector.** Until it
+  has, only install if you could live with restoring Android over a USB cable with Rockchip's
+  tools.
+
 ### Using it from another computer
 
 `hy300-vnc-password` sets a password and turns on screen sharing (VNC), so you can see and control
@@ -82,15 +97,20 @@ Tested and working, on one projector (RK3326S chip, TXCZ board):
 - Wi-Fi
 - screen sharing (VNC)
 - the fan, the lamp and the 80 °C limit
+- the remote control: arrows, OK, back, home, menu (volume and mute are mapped, but there is no
+  sound yet)
+- installed on the projector's own storage: starts with no stick, and from the stick if one is in
 
 Should work, but not tested yet:
 
-- a keyboard and a mouse through a USB hub
+- a keyboard and a mouse through a USB hub (a wireless keyboard and mouse receiver plugged
+  straight into the socket works, on a projector with Linux installed)
 
 Not working yet:
 
 - sound
-- the remote control
+- the HDMI input (a driver is being ported, see `linux/hdmiin/`)
+- the remote's power button and three of its other buttons
 - Bluetooth: the chip is found, but there is no software on the stick to pair anything
 - Wi-Fi at full speed (it uses one of its four data lines for now)
 - the clock, until Wi-Fi connects (the projector has no clock battery)
@@ -234,9 +254,10 @@ The file names come from the test projectors. "unit3" is the TXCZ board this gui
 | `linux/dts/rk3326-hy300-unit2*.dts` | device trees for the Q2707 board |
 | `linux/patches/` | small kernel patches (RK3326S temperature sensor, display, kexec) |
 | `linux/initramfs/init` | the startup script: USB, the stick, the root filesystem, the desktop, the safety limits |
-| `linux/rootfs/` | builds the Debian system; `overlay/` holds the desktop settings and tools |
+| `linux/rootfs/` | builds the Debian system; `overlay/` holds the desktop settings and tools (`hy300-wifi`, `hy300-install`, `hy300-android`, the remote's key map) |
 | `linux/usbinstall/` | the stick package: `hy300-stickboot.sh` (runs in the stock recovery), `reboot-recovery.c`, the builders and a desk test |
 | `linux/wifi/` | builds the Seekwave Wi-Fi and Bluetooth driver |
+| `linux/hdmiin/` | the HDMI input chip's driver (RK628F), work in progress: see its README |
 | `scripts/` | tools for Android boot images and update zips, and the stick image builder |
 
 ## Licence
