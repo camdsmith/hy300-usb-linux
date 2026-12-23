@@ -99,6 +99,11 @@ Tested and working, on one projector (RK3326S chip, TXCZ board):
 - the fan, the lamp and the 80 °C limit
 - the remote control: arrows, OK, back, home, menu
 - installed on the projector's own storage: starts with no stick, and from the stick if one is in
+- the HDMI input: `hy300-hdmi` (or "HDMI input" in the menu) shows what is plugged into the
+  HDMI socket, full-screen. Tried with a laptop as the source at 1920x1080 (60, 50 and 30
+  frames a second) and 1280x720; it follows the source when the resolution changes. That was
+  with the new kernel started from RAM on a projector with Linux installed, not yet through a
+  start from the stick. Sound from HDMI is not done, and a source that sends 4K is not handled
 
 Should work, but not tested yet:
 
@@ -122,9 +127,7 @@ Should work, but not tested yet:
 
 Not working yet:
 
-- the HDMI input: `hy300-hdmi bars` shows the HDMI chip's own test picture on the screen, so the
-  path from the chip to the screen works, but the chip does not yet lock onto a real HDMI
-  signal (see `linux/hdmiin/`)
+- sound from the HDMI input, and 4K sources (see `linux/hdmiin/`)
 - the remote's power button and three of its other buttons
 - the clock, until Wi-Fi connects (the projector has no clock battery)
 
@@ -276,7 +279,7 @@ The file names come from the test projectors. "unit3" is the TXCZ board this gui
 | `linux/rootfs/` | builds the Debian system; `overlay/` holds the desktop settings and tools (`hy300-wifi`, `hy300-install`, `hy300-android`, `hy300-hdmi`, `hy300-tilt`, the remote's key map) |
 | `linux/usbinstall/` | the stick package: `hy300-stickboot.sh` (runs in the stock recovery), `reboot-recovery.c`, the builders and a desk test |
 | `linux/wifi/` | builds the Seekwave Wi-Fi and Bluetooth driver |
-| `linux/hdmiin/` | the HDMI input chip's driver (RK628F), work in progress: see its README |
+| `linux/hdmiin/` | the HDMI input chip's driver (RK628F) and how it was tested |
 | `scripts/` | tools for Android boot images and update zips, and the stick image builder |
 
 ## Licence

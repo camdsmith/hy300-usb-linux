@@ -1,11 +1,12 @@
-# HDMI input (work in progress)
+# HDMI input
 
 The projector's HDMI socket is an input. On the TXCZ board it goes to a Rockchip **RK628F** chip,
 which turns HDMI into a camera signal (4-lane MIPI CSI-2) that the processor's camera interface
 receives. Android uses it to show another device's picture. Mainline Linux has no driver for the
 chip, so this folder holds one.
 
-**It does not show a picture yet.** What works and what doesn't is listed below.
+**It works:** `hy300-hdmi` shows another device's picture on the projector. Sound from HDMI and
+4K sources are not done. What was tried is listed below.
 
 ## Where the code comes from
 
@@ -65,9 +66,10 @@ hy300-hdmi bars      # the chip's own colour bars, 1920x1080: a test of everythi
 ```
 
 Esc, `q` or the remote's back button closes the picture. The camera block scales the picture
-to the screen, so the player only handles a screen-sized picture. Until the receiver locks (see
-below), only `bars` shows anything. The driver cannot be unloaded, so after `bars` the socket
-needs a restart, and the other way round.
+to the screen, so the player only handles a screen-sized picture. If the source changes
+resolution, goes away or comes back, the viewer notices that frames have stopped and sets the
+capture up again. The driver cannot be unloaded, so after `bars` the socket needs a restart, and
+the other way round.
 
 ## Where it stands (23 Dec 2026, one TXCZ projector)
 
@@ -88,22 +90,32 @@ Works:
 - showing it on the projector: `hy300-hdmi bars` puts the 1920x1080 bars on the screen, scaled
   to 1024x576 by the camera block, and the player takes every frame (302 of 302 in 5 seconds)
 
+- **a real HDMI picture.** With a laptop as the source the chip locks at once and
+  `hy300-hdmi` shows the laptop's desktop on the projector, colours correct:
+  - 1920x1080 at 60: 303 frames in 5 seconds, no data lost; the player missed 4 or 5 of them
+  - 1920x1080 at 50 and at 30, and 1280x720 at 60: the player took every frame
+  - when the laptop changes resolution the chip locks again by itself and the viewer restarts
+    the capture at the new size (tried through all four modes in a row)
+  - the chip reports the laptop's sound (48 kHz), but nothing is done with it yet
+
 Does not work yet:
 
-- **no lock on the incoming signal.** With an HDMI source plugged in, the chip measures no clock
-  at all (clock-measure register 0x3009c low half = 0, SCDC registers 0), with the hot-plug
-  output in either polarity. Checked on our side and found in order: the EDID the chip offers
-  reads back whole and valid, the receiver's own registers can be read and written, the enable
-  line Android holds high (`HDMI_EN`, GPIO3_A7) is high, and the reset, interrupt and
-  plug-detect lines are the ones the stock device tree names. The stock Android kernel carries
-  an older copy of this same driver; its machine code was read for the two things that decide a
-  lock, and both match: it drives the hot-plug line the same way round, and it starts the
-  receiver with the same register values. So nothing found on our side explains it. Not yet
-  known whether the source was sending anything at the time: the next test is a source that is
-  known to be on (a laptop), or the same source on a monitor first.
-- so a real HDMI picture has never been captured. The colour bars prove the path behind the
-  receiver, not the receiver
-- sound from HDMI is not attempted
+- sound from HDMI: the chip's audio output is not wired into a sound card in the device tree
+- 4K sources. The EDID the chip offers lists 3840x2160, which this processor's camera input
+  cannot take. A source that picks its own best mode from that list would send 4K and get no
+  picture. The laptop tried here chose 1920x1080 by itself
+- interlaced sources (1080i) are untried
+
+One thing that cost a day: the first source plugged in was not sending anything. The chip then
+reports a cable (the plug-detect line follows it) but measures no clock at all, on every channel,
+and the log fills with `hdmi rxphy lock failed`. That looks exactly like a broken receiver. It is
+not: a source that is on locks at once. `hy300-hdmi status` shows which it is.
+
+Checked while hunting that, and found in order: the EDID the chip offers reads back whole and
+valid, the enable line Android holds high (`HDMI_EN`, GPIO3_A7) is high, the reset, interrupt and
+plug-detect lines are the ones the stock device tree names, and the stock Android kernel's own
+copy of this driver (read from its machine code) drives the hot-plug line the same way round and
+starts the receiver with the same register values.
 
 ## Testing the camera path without an HDMI source
 

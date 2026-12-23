@@ -7,10 +7,9 @@
 #   hy300-hdmi bars     show the HDMI chip's own colour bars: a test of everything
 #                       except the socket
 #
-# Work in progress: the chip does not yet lock onto a real HDMI signal, so only "bars"
-# shows a picture (see linux/hdmiin/README.md in the source). The picture goes from the HDMI
-# chip to the processor's camera input, the camera block scales it to the screen, and mpv
-# shows it.
+# The picture goes from the HDMI chip to the processor's camera input, the camera block scales
+# it to the screen, and mpv shows it. There is no sound from HDMI yet (linux/hdmiin/README.md
+# in the source has the details).
 set -u
 MODE=${1:-show}
 M=/dev/media0
@@ -56,6 +55,11 @@ done
 size() {
 	media-ctl -d $M --get-v4l2 "'$SRC':0" 2>/dev/null |
 		sed -n 's/.*fmt:[A-Z0-9_]*\/\([0-9]*\)x\([0-9]*\).*/\1 \2/p' | grep -v '^64 64$'
+}
+
+# how many interrupts the camera block has raised: it goes up while frames arrive
+frames() {
+	awk '/rkisp1/ { for (i = 2; i <= NF && $i ~ /^[0-9]+$/; i++) n += $i } END { print n + 0 }' /proc/interrupts
 }
 
 if [ "$MODE" = status ]; then
@@ -107,8 +111,10 @@ pipeline() {
 	v4l2-ctl -d $V --set-fmt-video="width=$3,height=$4,pixelformat=NV12"
 }
 
-WATCH=""
-trap '[ -n "$WATCH" ] && kill "$WATCH" 2>/dev/null; rm -f "$FLAG"' EXIT
+WATCH=""; MPV=""
+# on the way out, however that happens, stop the player and the watcher
+trap '[ -n "$WATCH" ] && kill "$WATCH" 2>/dev/null; [ -n "$MPV" ] && kill "$MPV" 2>/dev/null; rm -f "$FLAG"' EXIT
+trap 'exit 130' INT TERM HUP
 waited=0
 while :; do
 	S=$(size)
@@ -132,16 +138,31 @@ while :; do
 		--demuxer-lavf-o="video_size=${1}x${2},input_format=nv12" \
 		"av://v4l2:$V" >> "$L" 2>&1 &
 	MPV=$!
-	# close the player when the picture changes size or goes away, so it can be set up again
-	( while sleep 2; do
-		[ "$(size)" = "$S" ] || { touch "$FLAG"; kill "$MPV" 2>/dev/null; exit 0; }
-	done ) &
+	# Close the player when the picture changes size, goes away, or stops arriving, so it can
+	# be set up again. When the source changes, the chip stops sending until the capture is
+	# started afresh, even if the new picture is the same size; "frames" tells that apart from
+	# a still picture. A player waiting for a frame that never comes ignores a polite stop,
+	# so it gets a firm one after two seconds.
+	( trap - INT TERM HUP EXIT
+	  sleep 4; last=$(frames); still=0
+	  while sleep 2; do
+		now=$(frames)
+		if [ "$now" = "$last" ]; then still=$((still + 1)); else still=0; fi
+		last=$now
+		if [ "$(size)" != "$S" ] || [ "$still" -ge 2 ]; then
+			touch "$FLAG"
+			kill "$MPV" 2>/dev/null; sleep 2; kill -9 "$MPV" 2>/dev/null
+			exit 0
+		fi
+	  done ) &
 	WATCH=$!
-	wait "$MPV"; RC=$?
+	{ wait "$MPV"; } 2>/dev/null; RC=$?     # (the shell's own "Killed" line is not wanted)
+	MPV=""
 	kill "$WATCH" 2>/dev/null; WATCH=""
 	if [ ! -e "$FLAG" ]; then        # closed by the viewer, or the player failed: done
 		[ "$RC" = 0 ] || say "The player stopped with an error (details in $L)."
 		break
 	fi
-	say "The picture changed."
+	say "The picture changed or stopped."
+	sleep 1                          # let the chip settle on the new picture
 done

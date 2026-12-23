@@ -1,7 +1,7 @@
 [Desktop Entry]
 Type=Application
 Name=HDMI input
-Comment=Show what is plugged into the projector's HDMI socket (work in progress)
+Comment=Show what is plugged into the projector's HDMI socket
 Exec=/usr/local/sbin/hy300-hdmi
 Icon=video-display
 Terminal=true
