@@ -257,9 +257,10 @@ ends and changes a few sectors of the small partition's bookkeeping; the check a
 and says so.
 
 How far this is tested: it has written one real stick, a 16 GB SanDisk on a Mac (3.9 GB in
-under six minutes, read back and good). On Linux it has not met a real stick yet: there it has
-run against stand-in files and been pointed at a laptop's own disk, which it refused.
-`scripts/test-write-stick.sh` runs the stand-in checks on either.
+under six minutes, read back and good). On Linux it has read that same stick's details
+correctly and refused the disks it should (the one the computer runs from, and built-in
+storage), but it has not written a stick there yet. `scripts/test-write-stick.sh` runs the
+stand-in checks on either.
 
 ### Testing without a projector
 

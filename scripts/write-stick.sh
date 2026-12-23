@@ -36,8 +36,22 @@ mac_facts() {
 	{ [ "$(mac_field Whole)" = Yes ] && [ "$(mac_field Virtual)" != Yes ] && [ "$(mac_field 'Media Read-Only')" != Yes ]; } || usb=no
 	echo "${bytes:-0}|$usb|$removable|$(mac_field 'Device / Media Name')"
 }
-# for the desk test: read `diskutil info` text on stdin, print what is made of it, and stop
+# The same from one line of `lsblk -dnb -o SIZE,RM,HOTPLUG,TRAN,TYPE,RO` (on stdin), without the
+# name. A disk with no transport (a loop device, an SD card slot) has one word fewer on its
+# line, so the words are counted before they are trusted.
+linux_facts() {
+	local size rm hotplug tran type ro rest usb=no removable=no
+	read -r size rm hotplug tran type ro rest || true
+	if [ -n "${ro:-}" ] && [ -z "${rest:-}" ]; then
+		{ [ "$tran" = usb ] && [ "$type" = disk ] && [ "$ro" = 0 ]; } && usb=yes
+		{ [ "$rm" = 1 ] || [ "$hotplug" = 1 ]; } && removable=yes
+	fi
+	echo "${size:-0}|$usb|$removable"
+}
+# for the desk test: read `diskutil info` text, or an lsblk line, on stdin, print what is made of
+# it, and stop
 [ "${HY300_STICK_TEST_MACINFO:-}" = 1 ] && { mac_facts; exit 0; }
+[ "${HY300_STICK_TEST_LSBLK:-}" = 1 ] && { linux_facts; exit 0; }
 
 CHECK=0
 [ "${1:-}" = --check ] && { CHECK=1; shift; }
@@ -70,12 +84,7 @@ facts() {
 		;;
 	Linux)
 		local l; l=$(lsblk -dnb -o SIZE,RM,HOTPLUG,TRAN,TYPE,RO "/dev/$1" 2>/dev/null) || return 1
-		# shellcheck disable=SC2086
-		set -- $l "$1"
-		local usb=no removable=no
-		{ [ "$4" = usb ] && [ "$5" = disk ] && [ "$6" = 0 ]; } && usb=yes
-		{ [ "$2" = 1 ] || [ "$3" = 1 ]; } && removable=yes
-		echo "$1|$usb|$removable|$(lsblk -dn -o VENDOR,MODEL "/dev/$7" 2>/dev/null | tr -s ' ' | sed 's/^ //; s/ $//')"
+		echo "$(echo "$l" | linux_facts)|$(lsblk -dn -o VENDOR,MODEL "/dev/$1" 2>/dev/null | tr -s ' ' | sed 's/^ //; s/ $//')"
 		;;
 	test)
 		echo "$(wc -c < "$TEST" | tr -d ' ')|yes|yes|test file"

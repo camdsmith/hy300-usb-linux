@@ -2,8 +2,9 @@
 # Desk test of scripts/write-stick.sh, scripts/stickio.py and scripts/wifi-settings.sh.
 # No USB stick and no password needed: an ordinary file stands in for the stick
 # (HY300_STICK_TEST_FILE), and a few megabytes of made-up data stand in for the image.
-# Section L reads a saved copy of what a Mac said about a real stick. What the test cannot do
-# is ask a real computer about a real disk; see the README for what was tried by hand.
+# Sections L and M read saved copies of what a Mac and a Linux computer said about a real stick.
+# What the test cannot do is ask a real computer about a real disk; see the README for what was
+# tried by hand.
 #   scripts/test-write-stick.sh
 set -uo pipefail
 HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
@@ -157,6 +158,16 @@ ok "a read-only one is not" '[ "$(macfacts -e "s/Media Read-Only: .*/Media Read-
 ok "a disk image is not" '[ "$(macfacts -e "s/Virtual: .*/Virtual:                   Yes/" | cut -d"|" -f2)" = no ]'
 ok "a disk inside the computer is not" '[ "$(macfacts -e "s/Device Location: .*/Device Location:           Internal/" -e "s/Removable Media: .*/Removable Media:           Fixed/" | cut -d"|" -f2,3)" = "no|no" ]'
 ok "a USB hard disk is USB but not removable" '[ "$(macfacts -e "s/Removable Media: .*/Removable Media:           Fixed/" | cut -d"|" -f2,3)" = "yes|no" ]'
+
+echo "M. reading what Linux says about a disk (lsblk -dnb -o SIZE,RM,HOTPLUG,TRAN,TYPE,RO)"
+lsfacts() { echo "$1" | HY300_STICK_TEST_LSBLK=1 "$HERE/write-stick.sh"; }
+ok "the same stick, as a projector running Linux gave it, is a writable, removable USB disk" '[ "$(lsfacts "15401484288 1 0 usb    disk 0")" = "15401484288|yes|yes" ]'
+ok "that line marked read-only is not" '[ "$(lsfacts "15401484288 1 0 usb    disk 1" | cut -d"|" -f2)" = no ]'
+ok "that line without the removable mark is USB but not removable" '[ "$(lsfacts "15401484288 0 0 usb    disk 0" | cut -d"|" -f2,3)" = "yes|no" ]'
+ok "one of its partitions is not (no transport is named, so the line is a word short)" '[ "$(lsfacts "1073741824 1 0  part 0" | cut -d"|" -f2,3)" = "no|no" ]'
+ok "a laptop's own disk is not" '[ "$(lsfacts "256060514304  0       0 nvme   disk  0" | cut -d"|" -f2,3)" = "no|no" ]'
+ok "a loop device is not" '[ "$(lsfacts "77586432  0       0      loop  1" | cut -d"|" -f2)" = no ]'
+ok "the projector's built-in storage is not" '[ "$(lsfacts "7566524416 0 0 mmc    disk 1" | cut -d"|" -f2)" = no ]'
 
 echo "result: $pass passed, $fail failed"
 [ "$fail" = 0 ]
