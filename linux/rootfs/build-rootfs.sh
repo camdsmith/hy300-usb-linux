@@ -49,7 +49,7 @@ else
 	PKGS="weston seatd udev openssh-server iproute2 procps kmod e2fsprogs less nano
 	fonts-dejavu-core libinput-tools evtest mesa-utils-bin
 	thunar mousepad ristretto mpv firefox-esr adwaita-icon-theme hicolor-icon-theme
-	avahi-daemon ntpsec-ntpdate iw wpasupplicant dhcpcd-base curl ir-keytable
+	avahi-daemon ntpsec-ntpdate iw wpasupplicant dhcpcd-base curl ir-keytable bluez
 	xserver-xorg-core xserver-xorg-input-libinput xinit xauth x11-xserver-utils dbus-x11
 	xfce4-session xfwm4 xfce4-panel xfdesktop4 xfce4-settings xfconf xfce4-terminal xfce4-appfinder
 	xfce4-notifyd xfce4-whiskermenu-plugin yaru-theme-gtk yaru-theme-icon gtk2-engines-pixbuf

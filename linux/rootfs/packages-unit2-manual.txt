@@ -6,6 +6,7 @@ avahi-daemon
 base-files
 base-passwd
 bash
+bluez
 bsdutils
 ca-certificates
 coreutils

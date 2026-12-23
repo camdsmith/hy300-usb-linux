@@ -103,6 +103,8 @@ Tested and working, on one projector (RK3326S chip, TXCZ board):
 
 Should work, but not tested yet:
 
+- Bluetooth: the radio scans and finds nearby devices (`bluetoothctl` in a terminal); pairing has
+  not been tried, and there is no desktop tool for it yet
 - a keyboard and a mouse through a USB hub (a wireless keyboard and mouse receiver plugged
   straight into the socket works, on a projector with Linux installed)
 
@@ -111,7 +113,6 @@ Not working yet:
 - sound
 - the HDMI input (a driver is being ported, see `linux/hdmiin/`)
 - the remote's power button and three of its other buttons
-- Bluetooth: the chip is found, but there is no software on the stick to pair anything
 - Wi-Fi at full speed (it uses one of its four data lines for now)
 - the clock, until Wi-Fi connects (the projector has no clock battery)
 

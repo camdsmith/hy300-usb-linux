@@ -32,6 +32,11 @@ udevadm trigger --action=add >> "$L/udev.log" 2>&1
 udevadm settle -t 15 >> "$L/udev.log" 2>&1
 [ -f /etc/ssh/ssh_host_ed25519_key ] || ssh-keygen -A >> "$L/start.log" 2>&1
 /usr/sbin/sshd -E "$L/sshd.log"
+# The system message bus: nothing else here starts one, and the Bluetooth service needs it.
+if [ -x /usr/bin/dbus-daemon ] && [ -f /usr/share/dbus-1/system.conf ]; then
+	mkdir -p /run/dbus
+	dbus-daemon --system --fork >> "$L/dbus.log" 2>&1
+fi
 # Built-in Wi-Fi/BT (Seekwave SWT6621S, modules from linux/wifi/build-swt6621s.sh): load it about
 # 20 s after boot (loading earlier can wedge the chip's firmware download, per the driver's
 # notes). The kernel's firmware loader runs in our init's root, so point it into this tree.
@@ -39,6 +44,9 @@ udevadm settle -t 15 >> "$L/udev.log" 2>&1
   echo -n /mnt/root/lib/firmware > /sys/module/firmware_class/parameters/path 2>/dev/null
   modprobe skw_sdio_lite && sleep 3 && modprobe swt6621s_wifi && sleep 3 && modprobe skwbt
   [ -x /usr/local/sbin/hy300-wifi ] && /usr/local/sbin/hy300-wifi up
+  # Bluetooth: the service that bluetoothctl and pairing tools talk to
+  [ -x /usr/libexec/bluetooth/bluetoothd ] && [ -S /run/dbus/system_bus_socket ] &&
+	{ /usr/libexec/bluetooth/bluetoothd >> "$L/bluetooth.log" 2>&1 & }
 ) >> "$L/wifi.log" 2>&1 &
 # On a house network (USB host mode): the name hy300.local by mDNS, and the clock from NTP
 # (no battery-backed clock on this board).
