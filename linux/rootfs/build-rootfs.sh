@@ -53,7 +53,8 @@ else
 	xserver-xorg-core xserver-xorg-input-libinput xinit xauth x11-xserver-utils dbus-x11
 	xfce4-session xfwm4 xfce4-panel xfdesktop4 xfce4-settings xfconf xfce4-terminal xfce4-appfinder
 	xfce4-notifyd xfce4-whiskermenu-plugin yaru-theme-gtk yaru-theme-icon gtk2-engines-pixbuf
-	x11vnc fonts-noto-core librsvg2-common"
+	x11vnc fonts-noto-core librsvg2-common
+	alsa-utils pipewire pipewire-pulse pipewire-alsa wireplumber pulseaudio-utils xfce4-pulseaudio-plugin"
 fi
 # shellcheck disable=SC2086
 chroot "$R" env DEBIAN_FRONTEND=noninteractive apt-get -q install -y --no-install-recommends $PKGS \

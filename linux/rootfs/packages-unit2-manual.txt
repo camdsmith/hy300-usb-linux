@@ -1,6 +1,7 @@
 # `apt-mark showmanual` on the working Q2707 desktop (HY300, RK3326): the stick variant installs exactly
 # these (build-rootfs-stick.sh), without recommends. One package per line; "#" lines are comments.
 adwaita-icon-theme
+alsa-utils
 apt
 avahi-daemon
 base-files
@@ -106,7 +107,11 @@ openssh-server
 openssl-provider-legacy
 passwd
 perl-base
+pipewire
+pipewire-alsa
+pipewire-pulse
 procps
+pulseaudio-utils
 ristretto
 seatd
 sed
@@ -118,6 +123,7 @@ tzdata
 udev
 util-linux
 weston
+wireplumber
 wpasupplicant
 x11-utils
 x11-xserver-utils
@@ -126,6 +132,7 @@ xauth
 xfce4-appfinder
 xfce4-notifyd
 xfce4-panel
+xfce4-pulseaudio-plugin
 xfce4-session
 xfce4-settings
 xfce4-terminal

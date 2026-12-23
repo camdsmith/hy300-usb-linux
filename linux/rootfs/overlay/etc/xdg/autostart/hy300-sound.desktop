@@ -1,0 +1,6 @@
+[Desktop Entry]
+Type=Application
+Name=Sound
+Comment=Starts the sound service for desktop programs
+Exec=/usr/local/sbin/hy300-sound
+NoDisplay=true

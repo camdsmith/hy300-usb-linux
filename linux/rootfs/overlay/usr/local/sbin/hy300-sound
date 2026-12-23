@@ -1,0 +1,18 @@
+#!/bin/sh
+# Sound for desktop programs: PipeWire, its session manager and the socket that
+# PulseAudio programs look for. Started from the desktop session (see
+# /etc/xdg/autostart/hy300-sound.desktop), because this system has no systemd user
+# session to start them. Does nothing on a kernel without the sound card.
+export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/0}"
+L=/var/log/hy300/sound.log
+if [ ! -e /proc/asound/card0 ]; then
+	echo "$(date) no sound card: sound service not started" >> "$L"
+	exit 0
+fi
+pgrep -x pipewire >/dev/null && exit 0
+echo "$(date) starting the sound service" >> "$L"
+pipewire >> "$L" 2>&1 &
+n=0
+while [ ! -S "$XDG_RUNTIME_DIR/pipewire-0" ] && [ "$n" -lt 50 ]; do sleep 0.1; n=$((n + 1)); done
+wireplumber >> "$L" 2>&1 &
+pipewire-pulse >> "$L" 2>&1 &

@@ -97,15 +97,16 @@ Tested and working, on one projector (RK3326S chip, TXCZ board):
 - Wi-Fi
 - screen sharing (VNC)
 - the fan, the lamp and the 80 °C limit
-- the remote control: arrows, OK, back, home, menu (volume and mute are mapped, but there is no
-  sound yet)
+- the remote control: arrows, OK, back, home, menu
 - installed on the projector's own storage: starts with no stick, and from the stick if one is in
 
 Should work, but not tested yet:
 
-- sound from the built-in speaker: the sound card plays a test tone and the signals to the
-  amplifier are right, but nobody has listened to it yet, and desktop programs have no sound
-  service to play through
+- sound from the built-in speaker: programs play through the sound card and the signals to the
+  amplifier are right, but nobody has listened to it yet
+- volume: the panel has a volume control, and volume and mute key presses change it. That was
+  tested with key presses sent by a test tool. The remote's volume and mute buttons send the
+  same keys, but nobody has pressed them since the volume control went in
 - Bluetooth: the radio scans and finds nearby devices (`bluetoothctl` in a terminal); pairing has
   not been tried, and there is no desktop tool for it yet
 - a keyboard and a mouse through a USB hub (a wireless keyboard and mouse receiver plugged
