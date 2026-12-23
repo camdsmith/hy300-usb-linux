@@ -12,7 +12,7 @@
 # name before it writes. After writing it reads the stick back and compares it with the image
 # (scripts/stickio.py), then ejects it.
 #
-# It needs python3, and your password once or twice (sudo), because writing to a raw disk is
+# It needs python3, and your password once (sudo), because writing to a raw disk is
 # not allowed otherwise. Run it in a terminal on the computer the stick is plugged into.
 # balenaEtcher or Raspberry Pi Imager do the same job with a window and buttons.
 set -uo pipefail
@@ -179,6 +179,12 @@ else
 	done
 fi
 [ -z "$SUDO" ] || sudo -v || die "needs your password (sudo) to write to the raw disk"
+# Writing takes longer than sudo remembers a password for (five minutes on most computers), and
+# the check afterwards needs sudo again. Keep it awake, so the password is asked for only once.
+if [ -n "$SUDO" ]; then
+	( while sleep 50; do sudo -n -v 2>/dev/null || exit 0; done ) >/dev/null 2>&1 &
+	KEEP=$!; trap 'kill "$KEEP" 2>/dev/null' EXIT
+fi
 
 echo "Writing. This takes several minutes ..."
 unmount
