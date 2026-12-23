@@ -9,7 +9,15 @@ L=/var/log/hy300
 mkdir -p "$L" /run/udev /run/sshd /tmp /run/user/0
 chmod 700 /run/user/0
 echo "$(date) hy300-desktop-start" >> "$L/start.log"
+# udevadm refuses to work when it sees a chroot ("Running in chroot, ignoring request"), and then
+# nothing that was plugged in before this point (a keyboard, the remote's receiver) reaches the
+# desktop. This tree is the whole system, so tell it to go ahead.
+export SYSTEMD_IGNORE_CHROOT=1
 /usr/lib/systemd/systemd-udevd --daemon >> "$L/udev.log" 2>&1
+# The remote: give its receiver a key table before udev looks at it (a receiver with no keys is
+# not passed on to the desktop).
+[ -x /usr/bin/ir-keytable ] && [ -e /sys/class/rc/rc0 ] && [ -f /etc/rc_keymaps/hy300-txcz.toml ] &&
+	ir-keytable -s rc0 -c -w /etc/rc_keymaps/hy300-txcz.toml >> "$L/remote.log" 2>&1
 udevadm trigger --action=add >> "$L/udev.log" 2>&1
 udevadm settle -t 15 >> "$L/udev.log" 2>&1
 [ -f /etc/ssh/ssh_host_ed25519_key ] || ssh-keygen -A >> "$L/start.log" 2>&1

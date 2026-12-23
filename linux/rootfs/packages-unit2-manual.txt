@@ -32,6 +32,7 @@ hicolor-icon-theme
 hostname
 init-system-helpers
 iproute2
+ir-keytable
 iw
 kmod
 less
