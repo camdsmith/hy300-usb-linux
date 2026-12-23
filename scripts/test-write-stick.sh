@@ -2,7 +2,8 @@
 # Desk test of scripts/write-stick.sh, scripts/stickio.py and scripts/wifi-settings.sh.
 # No USB stick and no password needed: an ordinary file stands in for the stick
 # (HY300_STICK_TEST_FILE), and a few megabytes of made-up data stand in for the image.
-# What it cannot test is the choosing of a real disk; see the README for what was tried by hand.
+# Section L reads a saved copy of what a Mac said about a real stick. What the test cannot do
+# is ask a real computer about a real disk; see the README for what was tried by hand.
 #   scripts/test-write-stick.sh
 set -uo pipefail
 HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
@@ -88,6 +89,47 @@ if git -C "$HERE" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
 	printf 'IEEE\npassword\npassword\n' | "$HERE/wifi-settings.sh" "$HERE/wifi-test.conf" > "$T/out" 2>&1; RC=$?
 	ok "refuses a place inside the repository that git would pick up" '[ $RC = 1 ] && [ ! -e "$HERE/wifi-test.conf" ] && grep -q "inside a git repository" $T/out'
 fi
+
+echo "L. reading what a Mac says about a disk (diskutil info, as a 16 GB SanDisk stick gave it)"
+cat > "$T/stickinfo" <<'INFO'
+   Device Identifier:         disk4
+   Device Node:               /dev/disk4
+   Whole:                     Yes
+   Part of Whole:             disk4
+   Device / Media Name:       Cruzer Blade
+
+   Volume Name:               Not applicable (no file system)
+   Mounted:                   Not applicable (no file system)
+   File System:               None
+
+   Content (IOContent):       FDisk_partition_scheme
+   OS Can Be Installed:       No
+   Media Type:                Generic
+   Protocol:                  USB
+   SMART Status:              Not Supported
+
+   Disk Size:                 15.4 GB (15401484288 Bytes) (exactly 30081024 512-Byte-Units)
+   Device Block Size:         512 Bytes
+
+   Media OS Use Only:         No
+   Media Read-Only:           No
+   Volume Read-Only:          Not applicable (no file system)
+
+   Device Location:           External
+   Removable Media:           Removable
+   Media Removal:             Software-Activated
+
+   Solid State:               Info not available
+   Virtual:                   No
+INFO
+# macfacts [sed expressions]: the saved text, altered if asked, as the script reads it
+macfacts() { if [ $# = 0 ]; then cat "$T/stickinfo"; else sed "$@" "$T/stickinfo"; fi | HY300_STICK_TEST_MACINFO=1 "$HERE/write-stick.sh"; }
+ok "the stick is seen as a writable, removable USB disk" '[ "$(macfacts)" = "15401484288|yes|yes|Cruzer Blade" ]'
+ok "one of its partitions is not" '[ "$(macfacts -e "s/^   Whole: .*/   Whole:                     No/" | cut -d"|" -f2)" = no ]'
+ok "a read-only one is not" '[ "$(macfacts -e "s/Media Read-Only: .*/Media Read-Only:           Yes/" | cut -d"|" -f2)" = no ]'
+ok "a disk image is not" '[ "$(macfacts -e "s/Virtual: .*/Virtual:                   Yes/" | cut -d"|" -f2)" = no ]'
+ok "a disk inside the computer is not" '[ "$(macfacts -e "s/Device Location: .*/Device Location:           Internal/" -e "s/Removable Media: .*/Removable Media:           Fixed/" | cut -d"|" -f2,3)" = "no|no" ]'
+ok "a USB hard disk is USB but not removable" '[ "$(macfacts -e "s/Removable Media: .*/Removable Media:           Fixed/" | cut -d"|" -f2,3)" = "yes|no" ]'
 
 echo "result: $pass passed, $fail failed"
 [ "$fail" = 0 ]

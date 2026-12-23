@@ -22,6 +22,23 @@ MIN=$((7 * 1000 * 1000 * 1000)); MAX=$((300 * 1000 * 1000 * 1000))
 die() { echo "write-stick: $*" >&2; exit 1; }
 usage() { sed -n '2,7p' "${BASH_SOURCE[0]}" | cut -c3-; exit 2; }
 
+# What the text of `diskutil info` (on stdin) says about a disk, in the form facts() gives.
+# Each label is matched only at the start of its line: "Whole:" must not also match
+# "Part of Whole:", which made the first version turn every real stick away.
+mac_field() { echo "$MACINFO" | sed -n "s|^ *$1: *||p" | head -n 1; }
+mac_facts() {
+	local bytes usb=no removable=no
+	MACINFO=$(cat)
+	bytes=$(echo "$MACINFO" | sed -n 's/^ *Disk Size:.*(\([0-9]*\) Bytes).*/\1/p' | head -n 1)
+	{ [ "$(mac_field 'Device Location')" = External ] && [ "$(mac_field Protocol)" = USB ]; } && usb=yes
+	case "$(mac_field 'Removable Media')" in Removable*) removable=yes;; esac
+	[ "$(mac_field Ejectable)" = Yes ] && removable=yes
+	{ [ "$(mac_field Whole)" = Yes ] && [ "$(mac_field Virtual)" != Yes ] && [ "$(mac_field 'Media Read-Only')" != Yes ]; } || usb=no
+	echo "${bytes:-0}|$usb|$removable|$(mac_field 'Device / Media Name')"
+}
+# for the desk test: read `diskutil info` text on stdin, print what is made of it, and stop
+[ "${HY300_STICK_TEST_MACINFO:-}" = 1 ] && { mac_facts; exit 0; }
+
 CHECK=0
 [ "${1:-}" = --check ] && { CHECK=1; shift; }
 case "${1:-}" in -h|--help) usage;; -*) usage;; esac
@@ -49,18 +66,7 @@ facts() {
 	case "$OS" in
 	Darwin)
 		local i; i=$(diskutil info "$1" 2>/dev/null) || return 1
-		local bytes loc rem proto whole ro virt name
-		bytes=$(echo "$i" | sed -n 's/.*Disk Size:.*(\([0-9]*\) Bytes).*/\1/p' | head -n 1)
-		loc=$(echo "$i" | sed -n 's/.*Device Location: *//p'); proto=$(echo "$i" | sed -n 's/.*Protocol: *//p')
-		rem=$(echo "$i" | sed -n 's/.*Removable Media: *//p'); whole=$(echo "$i" | sed -n 's/.*Whole: *//p')
-		ro=$(echo "$i" | sed -n 's/.*Media Read-Only: *//p'); virt=$(echo "$i" | sed -n 's/.*Virtual: *//p')
-		name=$(echo "$i" | sed -n 's/.*Device \/ Media Name: *//p')
-		local usb=no removable=no
-		{ [ "$loc" = External ] && [ "$proto" = USB ]; } && usb=yes
-		case "$rem" in Removable*) removable=yes;; esac
-		[ "$(echo "$i" | sed -n 's/.*Ejectable: *//p')" = Yes ] && removable=yes
-		{ [ "$whole" = Yes ] && [ "$virt" != Yes ] && [ "$ro" != Yes ]; } || usb=no
-		echo "${bytes:-0}|$usb|$removable|$name"
+		echo "$i" | mac_facts
 		;;
 	Linux)
 		local l; l=$(lsblk -dnb -o SIZE,RM,HOTPLUG,TRAN,TYPE,RO "/dev/$1" 2>/dev/null) || return 1
@@ -87,7 +93,7 @@ candidates() {
 # the disk the computer itself runs from must never be offered
 system_disk() {
 	case "$OS" in
-	Darwin) diskutil info / 2>/dev/null | sed -n 's/.*Part of Whole: *//p';;
+	Darwin) diskutil info / 2>/dev/null | sed -n 's/^ *Part of Whole: *//p' | head -n 1;;
 	Linux) lsblk -no PKNAME "$(findmnt -no SOURCE / 2>/dev/null)" 2>/dev/null | head -n 1;;
 	esac
 }
