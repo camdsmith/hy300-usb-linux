@@ -22,14 +22,36 @@ import lzma
 import os
 import struct
 import sys
+import zlib
 
 MIB = 1 << 20
 SECTOR = 512
 FAT_SECTORS_ALLOWED = 256
 
 
+class PaddedXz(Exception):
+    """An .xz file with padding after or between its streams."""
+
+
 def open_image(path):
-    return lzma.open(path, "rb") if path.endswith(".xz") else open(path, "rb")
+    if not path.endswith(".xz"):
+        return open(path, "rb")
+    try:
+        xz_unpacked_size(path)
+    except PaddedXz:
+        # Python's lzma cannot read past such padding: between two streams it stops without an
+        # error, as if the file ended there, and after the last one it reports a cut-off file.
+        sys.exit("this .xz file has padding after or between its packed parts, which this script "
+                 "cannot unpack. Unpack it first (xz -dk FILE) and use the .img.")
+    return lzma.open(path, "rb")
+
+
+def check_unpacked(image, done):
+    """Stop if an .xz image unpacked to a different size than its own index says it holds."""
+    want = xz_unpacked_size(image) if image.endswith(".xz") else None
+    if want is not None and want != done:
+        sys.exit("the image unpacked to %d bytes, but the file says it holds %d: the .xz file is damaged "
+                 "or unusual. Unpack it first (xz -dk FILE) and use the .img." % (done, want))
 
 
 def read_full(stream, n):
@@ -42,9 +64,14 @@ def read_full(stream, n):
     return bytes(out)
 
 
-def progress(done):
-    if sys.stderr.isatty() and (done // MIB) % 64 == 0:
-        sys.stderr.write("\r  %d MB" % (done // MIB))
+def progress(done, doing):
+    """A running figure on a terminal; a plain line every 512 MB when the output goes to a file."""
+    if sys.stderr.isatty():
+        if (done // MIB) % 64 == 0:
+            sys.stderr.write("\r  %d MB" % (done // MIB))
+            sys.stderr.flush()
+    elif done % (512 * MIB) == 0:
+        sys.stderr.write("  %d MB %s\n" % (done // MIB, doing))
         sys.stderr.flush()
 
 
@@ -66,17 +93,83 @@ def partitions(first_sector):
     return found
 
 
+def xz_unpacked_size(path):
+    """The unpacked size of an .xz file, read from the index at its end without unpacking it.
+
+    An .xz file is one or more streams: a 12-byte header, the packed blocks, an index listing
+    each block's packed and unpacked size, and a 12-byte footer that says how long the index
+    is. This walks the streams from the last to the first. It returns None when anything is
+    not as expected, and the caller then unpacks the file and counts. Padding after a stream,
+    which the format allows and the xz program does not write, raises PaddedXz.
+    """
+    def number(buf, pos):
+        value = shift = 0
+        while True:
+            byte = buf[pos]
+            pos += 1
+            value |= (byte & 0x7F) << shift
+            if not byte & 0x80:
+                return value, pos
+            shift += 7
+            if shift > 63:
+                raise ValueError("number too long")
+
+    try:
+        total = 0
+        with open(path, "rb") as f:
+            end = f.seek(0, os.SEEK_END)
+            if end == 0:
+                return None
+            while end > 0:
+                if end >= 4:                         # padding after a stream: zero bytes in fours
+                    f.seek(end - 4)
+                    if f.read(4) == b"\0\0\0\0":
+                        raise PaddedXz()
+                if end < 32:
+                    return None
+                f.seek(end - 12)
+                footer = f.read(12)
+                if footer[10:12] != b"YZ" or zlib.crc32(footer[4:10]) != struct.unpack("<I", footer[:4])[0]:
+                    return None
+                index_size = (struct.unpack("<I", footer[4:8])[0] + 1) * 4
+                index_start = end - 12 - index_size
+                if index_start < 12:
+                    return None
+                f.seek(index_start)
+                index = f.read(index_size)
+                if index[0] != 0 or zlib.crc32(index[:-4]) != struct.unpack("<I", index[-4:])[0]:
+                    return None
+                count, pos = number(index, 1)
+                packed = 0
+                for _ in range(count):
+                    block, pos = number(index, pos)
+                    unpacked, pos = number(index, pos)
+                    packed += (block + 3) & ~3
+                    total += unpacked
+                start = index_start - packed - 12
+                if start < 0:
+                    return None
+                f.seek(start)
+                if f.read(6) != b"\xfd7zXZ\0":
+                    return None
+                end = start
+        return total
+    except (OSError, ValueError, IndexError, struct.error):
+        return None
+
+
 def cmd_size(image):
-    total = 0
     with open_image(image) as img:
         first = read_full(img, MIB)
         partitions(first[:SECTOR])
-        total = len(first)
-        while True:
-            block = img.read(4 * MIB)
-            if not block:
-                break
-            total += len(block)
+        total = xz_unpacked_size(image) if image.endswith(".xz") else os.path.getsize(image)
+        if total is None or total < len(first):
+            total = len(first)               # the slow way: unpack it all and count
+            while True:
+                block = img.read(4 * MIB)
+                if not block:
+                    break
+                total += len(block)
     print(total)
     return 0
 
@@ -96,9 +189,10 @@ def cmd_write(image, disk):
             while view:
                 view = view[out.write(view):]
             done += len(block)
-            progress(done)
+            progress(done, "written")
         os.fsync(out.fileno())
     end_progress()
+    check_unpacked(image, done)
     print("wrote %d bytes" % done)
     return 0
 
@@ -136,8 +230,10 @@ def cmd_compare(image, disk):
                 else:
                     bad_table = True
         done += len(want)
-        progress(done)
+        progress(done, "checked")
     end_progress()
+    if not short:
+        check_unpacked(image, done)
 
     if short:
         print("SHORT READ: the stick gave only %d bytes and then stopped (pulled out, or too small for this image)." % done)

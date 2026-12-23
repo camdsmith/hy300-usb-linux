@@ -256,10 +256,10 @@ back and compares it with the image, area by area. A Mac mounts the stick the mo
 ends and changes a few sectors of the small partition's bookkeeping; the check allows for that
 and says so.
 
-How far this is tested: against stand-in files (`scripts/test-write-stick.sh`, on a Mac and on
-Linux), and by pointing it at the internal disks of a Mac and a Linux laptop, which it refused.
-It has not written a real stick yet; the sticks so far were written with an older script of the
-same design.
+How far this is tested: it has written one real stick, a 16 GB SanDisk on a Mac (3.9 GB in
+under six minutes, read back and good). On Linux it has not met a real stick yet: there it has
+run against stand-in files and been pointed at a laptop's own disk, which it refused.
+`scripts/test-write-stick.sh` runs the stand-in checks on either.
 
 ### Testing without a projector
 

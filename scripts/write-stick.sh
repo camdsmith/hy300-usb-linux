@@ -150,7 +150,6 @@ if [ "$CHECK" = 1 ]; then
 	exit "$rc"
 fi
 
-echo "Working out the image's size ..."
 SIZE=$(python3 "$IO" size "$IMAGE") || die "cannot read the image (is it a stick image?)"
 [ "$SIZE" -le "$BYTES" ] || die "the image is $(human "$SIZE") and $DISK holds $(human "$BYTES"): the stick is too small. Nothing written."
 echo

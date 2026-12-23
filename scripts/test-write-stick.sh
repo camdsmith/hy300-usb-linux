@@ -43,6 +43,28 @@ echo "B. the same from the .xz image"
 stick; run "$IMG.xz"
 ok "exit 0 and the stick holds the image" '[ $RC = 0 ] && same'
 
+SIZE=$(wc -c < "$IMG" | tr -d ' ')
+ok "the .xz image's size is read from the end of the file" '[ "$(python3 "$HERE/stickio.py" size "$IMG.xz")" = "$SIZE" ]'
+python3 - "$IMG" "$T/two.img.xz" "$T/padded.img.xz" <<'PY'
+import lzma, sys
+data = open(sys.argv[1], "rb").read()
+half = len(data) // 2 + 4096
+a, b = lzma.compress(data[:half]), lzma.compress(data[half:], preset=1)
+open(sys.argv[2], "wb").write(a + b)                # two packed parts joined
+open(sys.argv[3], "wb").write(a + bytes(8) + b)     # the same with padding between the two
+open(sys.argv[3] + ".end.xz", "wb").write(a + b + bytes(4))   # and with padding after the last
+PY
+ok "and from an .xz made of two parts joined together" '[ "$(python3 "$HERE/stickio.py" size "$T/two.img.xz")" = "$SIZE" ]'
+stick; run "$T/two.img.xz"
+ok "which also writes whole" '[ $RC = 0 ] && same'
+stick; run "$T/padded.img.xz"
+ok "two parts with padding between them: refused, nothing written" '[ $RC = 1 ] && grep -q "has padding" $T/out && [ "$(tr -d "\000" < $T/stick | wc -c)" -eq 0 ]'
+stick; run "$T/padded.img.xz.end.xz"
+ok "padding after the last part: refused, nothing written" '[ $RC = 1 ] && grep -q "has padding" $T/out && [ "$(tr -d "\000" < $T/stick | wc -c)" -eq 0 ]'
+head -c $((SIZE / 2)) "$IMG.xz" > "$T/cut.img.xz"
+python3 "$HERE/stickio.py" size "$T/cut.img.xz" > "$T/out" 2>&1; RC=$?
+ok "an .xz file cut short gives an error, not a size" '[ $RC != 0 ]'
+
 echo "C. the wrong name typed at the question"
 stick; ANSWER=no run "$IMG"
 ok "stopped, nothing written" '[ $RC = 1 ] && grep -q "nothing written" $T/out && ! same'
