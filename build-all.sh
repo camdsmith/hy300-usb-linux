@@ -21,6 +21,7 @@
 #
 #   STEPS="kernel wifi rootfs package image"   (the default) runs those steps, in that order
 #   AUTHKEY="ssh-ed25519 AAAA..."              optional: one ssh public key for root on the stick
+#   WIFI_CONF=/path/to/wpa_supplicant.conf     optional: Wi-Fi settings to build in (ssid and psk)
 #   HY300_OTA_KEY=... HY300_OTA_CERT=...       optional: use your own copy of the test key instead
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")"; TOP=$PWD
@@ -89,11 +90,21 @@ if has rootfs; then
 		docker build -t hy300-build:arm64 -f linux/Dockerfile.arm64 linux
 	fi
 	rm -rf "$OUT/rootfs"; mkdir -p "$OUT/rootfs"
+	WIFI_MOUNT=()
+	if [ -n "${WIFI_CONF:-}" ]; then
+		[ -f "$WIFI_CONF" ] || die "WIFI_CONF: no such file: $WIFI_CONF"
+		WIFI_MOUNT=(-v "$(cd "$(dirname "$WIFI_CONF")" && pwd)/$(basename "$WIFI_CONF"):/wificonf:ro")
+	fi
 	docker run --rm --privileged --platform linux/arm64 -v "$TOP/linux/rootfs:/src:ro" -v "$OUT/rootfs:/out" \
+		${WIFI_MOUNT[@]+"${WIFI_MOUNT[@]}"} \
 		-v "$OUT/linux-desk3/wifi:/wifi:ro" -e SRC_REV="$REV" ${AUTHKEY:+-e AUTHKEY} -e HU="$HU" -e HG="$HG" \
 		hy300-build:arm64 bash -c 'rc=0; bash /src/build-rootfs-stick.sh || rc=$?; chown -R "$HU:$HG" /out 2>/dev/null || true; exit $rc'
 	(cd "$OUT/rootfs" && { sha256sum -c SHA256SUMS 2>/dev/null || shasum -a 256 -c SHA256SUMS; })
 	rm -f "$OUT/rootfs/root.ext4.gz"      # not used by the stick image; saves a gigabyte
+	# An image with your own key or Wi-Fi settings in it is private: say so in BUILD-INFO.txt.
+	rm -f "$OUT/rootfs/PRIVATE"
+	[ -z "${AUTHKEY:-}" ] || echo "an ssh key" >> "$OUT/rootfs/PRIVATE"
+	[ -z "${WIFI_CONF:-}" ] || echo "Wi-Fi settings" >> "$OUT/rootfs/PRIVATE"
 fi
 
 if has package; then
@@ -127,6 +138,8 @@ if has image; then
 	(cd "$OUT" && { sha256sum hy300-usb-linux.img.xz 2>/dev/null || shasum -a 256 hy300-usb-linux.img.xz; } > SHA256SUMS)
 	{
 		echo "HY300 USB Linux stick image, built $(date -u '+%Y-%m-%d %H:%M UTC') from commit $REV"
+		[ ! -f "$OUT/rootfs/PRIVATE" ] ||
+			echo "PRIVATE IMAGE, do not share: it carries $(paste -sd, "$OUT/rootfs/PRIVATE" | sed 's/,/ and /')"
 		echo "image (uncompressed)   $IMG_SHA  hy300-usb-linux.img"
 		echo "image (xz)             $(sha "$OUT/hy300-usb-linux.img.xz")  hy300-usb-linux.img.xz"
 		echo "kernel Image           $(sha "$OUT/linux-desk3/Image")"

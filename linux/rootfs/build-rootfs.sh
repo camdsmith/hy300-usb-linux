@@ -84,6 +84,16 @@ echo hy300 > "$R/etc/hostname"
 printf '127.0.0.1 localhost\n127.0.1.1 hy300\n' > "$R/etc/hosts"
 mkdir -p "$R/root/.ssh" && chmod 700 "$R/root/.ssh"
 [ -n "${AUTHKEY:-}" ] && echo "$AUTHKEY" > "$R/root/.ssh/authorized_keys" && chmod 600 "$R/root/.ssh/authorized_keys"
+# Wi-Fi settings, if a wpa_supplicant file is mounted at /wificonf (build-all.sh WIFI_CONF=FILE):
+# the projector then joins that network by itself. The image is private from then on.
+WIFI_IN=0
+if [ -f /wificonf ]; then
+	grep -q '^[[:space:]]*ssid=' /wificonf && grep -q '^[[:space:]]*psk=' /wificonf ||
+		{ echo "WIFI_CONF needs a network block with an ssid= line and a psk= line"; exit 1; }
+	mkdir -p "$R/etc/wpa_supplicant"
+	install -m 600 /wificonf "$R/etc/wpa_supplicant/wpa_supplicant-wlan0.conf"
+	WIFI_IN=1
+fi
 rm -f "$R"/etc/ssh/ssh_host_*            # made on the projector at first start
 chroot "$R" passwd -l root >/dev/null
 chroot "$R" apt-get clean
@@ -163,7 +173,12 @@ rblocks=$(dumpe2fs -h "$I" 2>/dev/null | awk -F: '/^Reserved block count/{gsub(/
 	if [ -n "${AUTHKEY:-}" ]; then echo "ssh:          root by key only, $(chroot "$R" ssh-keygen -lf /root/.ssh/authorized_keys | awk '{print $1, $2, $NF}')"
 	else echo "ssh:          no key in the image (add one to /root/.ssh/authorized_keys to log in; passwords are off)"; fi
 	echo "              no host keys in the image: hy300-desktop-start runs ssh-keygen -A at first start"
-	echo "not included: VNC password, Wi-Fi settings, ssh host keys, shell history, apt lists and caches"
+	if [ "$WIFI_IN" = 1 ]; then
+		echo "wifi:         settings for one network built in (a private image: do not share it)"
+		echo "not included: VNC password, ssh host keys, shell history, apt lists and caches"
+	else
+		echo "not included: VNC password, Wi-Fi settings, ssh host keys, shell history, apt lists and caches"
+	fi
 	echo
 	echo "---- sha256"
 	cat /out/SHA256SUMS

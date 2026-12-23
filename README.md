@@ -176,6 +176,9 @@ in. So two builds do the same thing but are not byte-for-byte identical.
 Options:
 
 - `AUTHKEY="ssh-ed25519 AAAA..."` puts one ssh public key in for root.
+- `WIFI_CONF=/path/to/wpa_supplicant.conf` builds your Wi-Fi settings in, so the projector joins
+  your network by itself. The file needs a network block with an `ssid=` and a `psk=` line. An
+  image built with either option is yours alone: do not share it.
 - `HY300_OTA_KEY=... HY300_OTA_CERT=...` uses your own copy of the test key instead of downloading
   it.
 
