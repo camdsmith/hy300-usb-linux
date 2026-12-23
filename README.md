@@ -37,14 +37,20 @@ If it is the wrong projector, nothing is written to it, and the stick leaves a n
 1. Download `hy300-usb-linux-*.img.xz` from the [Releases](../../releases) page. You can also
    [build it yourself](#build-it-yourself).
 2. Write it to the stick with [balenaEtcher](https://etcher.balena.io) or Raspberry Pi Imager.
-3. Switch the projector off, plug the stick in, switch it on and press the power button as you
-   normally would.
-4. Wait. Android starts and says **System update**. The projector restarts and says **Installing
-   system update**, then restarts once more into Linux. It takes about two and a half minutes to
-   reach the desktop.
+3. Start the projector as you normally would and wait for Android's home screen. Then plug the
+   stick in.
+4. Wait. Android says **System update**. The projector restarts and says **Installing system
+   update**, then restarts once more into Linux. It takes about two and a half minutes from the
+   stick going in to the desktop.
+
+If nothing happens within a minute of plugging the stick in, pull it out and push it back in.
+Android's updater does not always notice the stick the first time.
 
 The first time, it also copies your projector's own recovery software onto the stick (about
 113 MB). That copy is the backup: it can be put back if a write ever goes wrong.
+
+Later starts can be quicker. If the Linux kernel is still in place from last time, Android hands
+straight over to it and the **Installing system update** step does not appear.
 
 ### Getting back to Android
 
@@ -96,11 +102,13 @@ driver for the Mali-G31 graphics chip and a Seekwave SWT6621S for Wi-Fi.
 
 Very little, and nothing that stays.
 
-- Each time you start from the stick, the Linux kernel is written into the projector's `recovery`
-  partition (the part Android uses to install updates) and read back to check it. Android puts its
-  own recovery back every time Android starts, so the change does not last.
-- The boot message at the start of the `misc` partition is cleared. Android's own recovery does the
-  same after every update.
+- The first time, the Linux kernel is written into the projector's `recovery` partition (the part
+  Android uses to install updates) and read back to check it. It stays there until Android has
+  been running for a few minutes, when Android puts its own recovery back by itself. If you start
+  from the stick again before that, Android hands over to the kernel that is already there and
+  nothing is written.
+- To hand over, Android sets a "start recovery next" message at the start of the `misc` partition.
+  It is cleared again on the way into Linux, so the next start with no stick is Android.
 - Nothing else is touched: not the bootloader, not Android (`boot`, `system`, `vendor`), not your
   apps or your files.
 
@@ -120,23 +128,29 @@ and it never accepts passwords.
 ## How it works
 
 1. The projector's Android has a USB updater (`txcz_ota`) that watches for a stick. If it finds a
-   `txupdate.zip` signed with a key it trusts, it installs it without asking. The keys it trusts
-   are the publicly known Android test keys, so anyone can sign a package for it.
-2. The projector restarts into its own recovery, which runs the package
+   `txupdate.zip` signed with a key it trusts, it installs it without asking: it sets a "start
+   recovery next" message in `misc` and restarts. The keys it trusts are the publicly known
+   Android test keys, so anyone can sign a package for it.
+2. If the recovery area holds Android's own recovery (the first time, or once Android has had a
+   few minutes to put it back), that recovery runs the package
    (`linux/usbinstall/hy300-stickboot.sh`) as root. The package checks the board, finds the stick,
    saves the projector's recovery the first time, writes the Linux kernel into `recovery`, reads it
-   back and clears the boot message.
+   back and clears the message.
 3. The package then renames itself to `txupdate-pending.zip`, so it cannot run twice in a row, and
    restarts once into `recovery` through the chip's boot-mode register. It does not use Android's
    `reboot recovery` command. That command leaves a boot message behind that would send every later
    start to recovery.
-4. The projector's own bootloader starts the Linux kernel from `recovery`, with this project's
-   device tree. The startup script (`linux/initramfs/init`) switches the USB socket to host mode,
-   finds the Linux partition on the stick (ext4, labelled `HY300LINUX`) and starts the desktop.
-5. Once the desktop has been up for a minute, Linux renames the package back to `txupdate.zip`,
+4. If the recovery area already holds the Linux kernel from last time, steps 2 and 3 do not
+   happen. The restart in step 1 lands in Linux directly, and its startup script clears the
+   message.
+5. Either way, the projector's own bootloader starts the Linux kernel from `recovery`, with this
+   project's device tree. The startup script (`linux/initramfs/init`) switches the USB socket to
+   host mode, finds the Linux partition on the stick (ext4, labelled `HY300LINUX`) and starts the
+   desktop.
+6. Once the desktop has been up for a minute, Linux renames the package back to `txupdate.zip`,
    ready for next time. If a start fails before that, the projector comes up in Android with
    nothing to run, instead of going round in a loop.
-6. If there is no stick after 90 seconds, or you pull it out while Linux is running, the projector
+7. If there is no stick after 90 seconds, or you pull it out while Linux is running, the projector
    restarts, and that means Android.
 
 If the package refuses anything (the wrong board, a damaged file, something unexpected in
