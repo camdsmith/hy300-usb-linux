@@ -411,11 +411,24 @@ bcb_set() {   # $1 = boot-recovery, or empty to clear. Writes the 32-byte comman
 	cur=$(dd if="$m" bs=32 count=1 2>/dev/null | tr -d '\0')
 	[ "$cur" = "$1" ] && { log "misc boot message already '$cur' ($m): not written"; return 0; }
 	[ "$NOBCB" = 1 ] && [ -n "$1" ] && { log "hy300.nobcb=1: misc NOT set to '$1' (stays '$cur')"; return 1; }
+	# The field is written as a whole 32-byte block: the text, then zeros. The block is made in a
+	# file first, because an empty text piped straight into dd writes nothing at all, and a clear
+	# would then leave the old message in place (that is how a projector stays in recovery).
+	head -c 32 /dev/zero > /run/bcb.bin
+	printf '%s' "$1" | dd of=/run/bcb.bin conv=notrunc 2>/dev/null
 	blockdev --setrw "$d"; blockdev --setrw "$m"
-	printf '%s' "$1" | dd of="$m" bs=32 count=1 conv=sync,notrunc 2>/dev/null
+	dd if=/run/bcb.bin of="$m" bs=32 count=1 conv=notrunc,fsync 2>/dev/null
 	sync
 	blockdev --setro "$m"; blockdev --setro "$d"
-	log "misc boot message now '$(dd if="$m" bs=32 count=1 2>/dev/null | tr -d '\0')' ($m)"
+	# read it back from the eMMC, not from the cache, and say so if it did not take
+	echo 3 > /proc/sys/vm/drop_caches 2>/dev/null
+	now=$(dd if="$m" bs=32 count=1 2>/dev/null | tr -d '\0')
+	if [ "$now" = "$1" ]; then
+		log "misc boot message now '$now' ($m)"
+	else
+		log "misc boot message NOT changed: still '$now', wanted '$1' ($m)"
+		return 1
+	fi
 }
 back_to_android() {
 	log "back to Android: $1"
