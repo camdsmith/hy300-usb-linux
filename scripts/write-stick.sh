@@ -12,6 +12,13 @@
 # name before it writes. After writing it reads the stick back and compares it with the image
 # (scripts/stickio.py), then ejects it.
 #
+# One thing on a used stick is kept: the copy of your projector's own Android recovery that the
+# first start saved there (hy300-linux/stock-recovery-SERIAL.img). It can be the only copy there
+# is, and the way back to Android needs it. The script copies it to ~/hy300-saved-recovery
+# (HY300_KEEP_DIR names another folder) before it writes, and puts it back on the stick after.
+# --check is for a stick that has just been written: one that has been used in a projector, or
+# has such a file put back, differs from the image in its first partition.
+#
 # It needs python3, and your password once (sudo), because writing to a raw disk is
 # not allowed otherwise. Run it in a terminal on the computer the stick is plugged into.
 # balenaEtcher or Raspberry Pi Imager do the same job with a window and buttons.
@@ -140,6 +147,112 @@ Linux) RAW="/dev/$DISK";;
 test) RAW=$TEST;;
 esac
 SUDO=sudo; [ "$OS" = test ] && SUDO=""
+
+# --- the saved Android recovery on a used stick: keep it, and put it back after the write ---
+SAVED_DIR=${HY300_KEEP_DIR:-$HOME/hy300-saved-recovery}
+TESTFAT=${HY300_STICK_TEST_FAT:-}     # desk test: a folder that stands in for the first partition
+KEPT=""                               # names of the files to put back
+FATTMP=""                             # Linux: where this script mounted the first partition
+sha() { if command -v sha256sum >/dev/null 2>&1; then sha256sum "$1" | cut -d' ' -f1; else shasum -a 256 "$1" | cut -d' ' -f1; fi; }
+part1() {
+	case "$OS" in
+	Darwin) echo "${DISK}s1";;
+	Linux) case "$DISK" in *[0-9]) echo "${DISK}p1";; *) echo "${DISK}1";; esac;;
+	esac
+}
+fat_label() {
+	case "$OS" in
+	Darwin) diskutil info "$(part1)" 2>/dev/null | sed -n 's/^ *Volume Name: *//p' | head -n 1;;
+	Linux) lsblk -dno LABEL "/dev/$(part1)" 2>/dev/null | head -n 1;;
+	esac
+}
+# fat_where: the folder the first partition is mounted at, or nothing
+fat_where() {
+	case "$OS" in
+	test) [ -n "$TESTFAT" ] && [ -d "$TESTFAT" ] && echo "$TESTFAT";;
+	Darwin) diskutil info "$(part1)" 2>/dev/null | sed -n 's/^ *Mount Point: *//p' | head -n 1;;
+	Linux) lsblk -dno MOUNTPOINT "/dev/$(part1)" 2>/dev/null | head -n 1;;
+	esac
+}
+# fat_open ro|rw: mount the first partition if it is not mounted; the folder ends up in FATDIR
+fat_open() {
+	FATDIR=$(fat_where)
+	if [ -z "$FATDIR" ]; then
+		case "$OS" in
+		Darwin) diskutil mount "$(part1)" >/dev/null 2>&1;;
+		Linux)
+			[ -b "/dev/$(part1)" ] || return 1
+			FATTMP=$(mktemp -d) || return 1
+			$SUDO mount -o "$1,uid=$(id -u),gid=$(id -g)" "/dev/$(part1)" "$FATTMP" 2>/dev/null ||
+				$SUDO mount -o "$1" "/dev/$(part1)" "$FATTMP" 2>/dev/null || { rmdir "$FATTMP"; FATTMP=""; return 1; }
+			;;
+		esac
+		FATDIR=$(fat_where)
+	fi
+	[ -n "$FATDIR" ] && [ -d "$FATDIR" ]
+}
+fat_close() {
+	case "$OS" in
+	Darwin) diskutil unmount "$(part1)" >/dev/null 2>&1;;
+	Linux) [ -n "$FATTMP" ] && { $SUDO umount "$FATTMP" 2>/dev/null; rmdir "$FATTMP" 2>/dev/null; FATTMP=""; };;
+	esac
+	return 0
+}
+keep_saved() {
+	[ "${HY300_STICK_NO_KEEP:-}" = 1 ] && return 0
+	local f n got want
+	if ! fat_open ro; then
+		[ "$(fat_label)" = HY300STICK ] &&
+			die "this is an HY300 stick, but its first partition cannot be read to look for a saved Android recovery. Nothing written. (HY300_STICK_NO_KEEP=1 writes anyway.)"
+		return 0
+	fi
+	# A folder that cannot be listed must not pass for "no saved file" (a Mac does this to a
+	# terminal program that has not been allowed to read removable volumes).
+	ls "$FATDIR" >/dev/null 2>&1 && { [ ! -e "$FATDIR/hy300-linux" ] || ls "$FATDIR/hy300-linux" >/dev/null 2>&1; } ||
+		die "the stick's first partition is mounted at $FATDIR, but this terminal is not allowed to read it, so a saved Android recovery on it could not be kept. Nothing written. On a Mac: System Settings, Privacy & Security, Files and Folders, and allow your terminal program Removable Volumes. (HY300_STICK_NO_KEEP=1 writes anyway.)"
+	for f in "$FATDIR"/hy300-linux/stock-recovery-*.img; do
+		[ -f "$f" ] || continue
+		n=$(basename "$f")
+		case "$n" in *[!A-Za-z0-9._-]*) continue;; esac
+		echo "This stick holds $n, a saved copy of a projector's own Android recovery. Keeping it ..."
+		got=$(sha "$f"); want=""
+		[ -f "$f.sha256" ] && want=$(cut -d' ' -f1 "$f.sha256")
+		{ [ -z "$want" ] || [ "$got" = "$want" ]; } ||
+			die "$n on the stick fails its own checksum. It may be your only copy, so nothing is written: sort that out first. (HY300_STICK_NO_KEEP=1 writes anyway.)"
+		mkdir -p "$SAVED_DIR" || die "cannot make $SAVED_DIR. Nothing written."
+		if [ -f "$SAVED_DIR/$n" ]; then
+			[ "$(sha "$SAVED_DIR/$n")" = "$got" ] ||
+				die "a different file called $n is already in $SAVED_DIR. Move it away first. Nothing written."
+		else
+			{ cp "$f" "$SAVED_DIR/$n.part" && mv "$SAVED_DIR/$n.part" "$SAVED_DIR/$n"; } || die "could not copy $n off the stick. Nothing written."
+			[ "$(sha "$SAVED_DIR/$n")" = "$got" ] || die "the copy of $n does not match the one on the stick. Nothing written."
+		fi
+		echo "$got  $n" > "$SAVED_DIR/$n.sha256"
+		KEPT="$KEPT $n"
+		echo "  a copy is in $SAVED_DIR"
+	done
+	fat_close
+}
+# after a good write: 0 = put back (or nothing to put back), 7 = could not
+restore_saved() {
+	[ -n "$KEPT" ] || return 0
+	local n
+	sleep 2
+	[ "$OS" = Linux ] && $SUDO blockdev --rereadpt "/dev/$DISK" 2>/dev/null     # the partition table is new
+	fat_open rw && mkdir -p "$FATDIR/hy300-linux" 2>/dev/null || return 7
+	for n in $KEPT; do
+		{ cp "$SAVED_DIR/$n" "$FATDIR/hy300-linux/$n" && cp "$SAVED_DIR/$n.sha256" "$FATDIR/hy300-linux/$n.sha256"; } || return 7
+	done
+	sync
+	fat_close; sleep 1
+	fat_open ro || return 7                  # read it back from the stick, not from memory
+	for n in $KEPT; do
+		[ "$(sha "$FATDIR/hy300-linux/$n")" = "$(cut -d' ' -f1 "$SAVED_DIR/$n.sha256")" ] || return 7
+		echo "Put back on the stick: $n. A copy stays in $SAVED_DIR."
+	done
+	fat_close
+}
+
 unmount() {
 	case "$OS" in
 	Darwin) diskutil unmountDisk "$DISK" >/dev/null 2>&1;;
@@ -189,15 +302,20 @@ fi
 [ -z "$SUDO" ] || sudo -v || die "needs your password (sudo) to write to the raw disk"
 # Writing takes longer than sudo remembers a password for (five minutes on most computers), and
 # the check afterwards needs sudo again. Keep it awake, so the password is asked for only once.
+AWAKE=""
 if [ -n "$SUDO" ]; then
 	( while sleep 50; do sudo -n -v 2>/dev/null || exit 0; done ) >/dev/null 2>&1 &
-	KEEP=$!; trap 'kill "$KEEP" 2>/dev/null' EXIT
+	AWAKE=$!
 fi
+trap '[ -n "$AWAKE" ] && kill "$AWAKE" 2>/dev/null; [ -n "$FATTMP" ] && fat_close' EXIT
 
+keep_saved
 echo "Writing. This takes several minutes ..."
 unmount
 START=$(date +%s)
-$SUDO python3 "$IO" write "$IMAGE" "$RAW" || die "THE WRITE FAILED. The stick is not usable as it is: try again, or try another stick."
+$SUDO python3 "$IO" write "$IMAGE" "$RAW" || die "THE WRITE FAILED. The stick is not usable as it is: try again, or try another stick.${KEPT:+ The saved Android recovery is safe in $SAVED_DIR.}"
+# the desk test's stand-in for the erasing; HY300_STICK_TEST_FAT_GONE=1: and the partition cannot be opened after
+[ "$OS" = test ] && [ -n "$TESTFAT" ] && rm -rf "$TESTFAT/hy300-linux" && [ "${HY300_STICK_TEST_FAT_GONE:-}" = 1 ] && rm -rf "$TESTFAT"
 sync
 echo "Written in $(( $(date +%s) - START )) seconds. Reading it back to check ..."
 sleep 2
@@ -205,7 +323,17 @@ compare; rc=$?
 if [ "$rc" != 0 ]; then
 	echo
 	echo "The stick did NOT check out (see above). It is left plugged in."
+	[ -z "$KEPT" ] || echo "The saved Android recovery is safe in $SAVED_DIR; it goes back on when a write succeeds."
 	exit "$rc"
+fi
+if ! restore_saved; then
+	fat_close
+	echo
+	echo "The stick is written and good, BUT the saved Android recovery could not be put back on it."
+	echo "It is safe in $SAVED_DIR. Copy these into the hy300-linux folder of the stick's first"
+	echo "partition by hand:$(for n in $KEPT; do printf ' %s %s.sha256' "$n" "$n"; done)"
+	echo "The stick is left plugged in."
+	exit 7
 fi
 case "$OS" in
 Darwin) diskutil eject "$DISK" >/dev/null 2>&1 && echo "Ejected: take the stick out.";;

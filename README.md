@@ -256,8 +256,17 @@ back and compares it with the image, area by area. A Mac mounts the stick the mo
 ends and changes a few sectors of the small partition's bookkeeping; the check allows for that
 and says so.
 
+Writing over a stick you have already used: the first start saved a copy of your projector's
+own Android recovery on the stick (`hy300-linux/stock-recovery-SERIAL.img`), and the way back to
+Android needs it. The script copies that file to `~/hy300-saved-recovery` on the computer before
+it writes and puts it back on the stick afterwards, checking it both times. balenaEtcher and
+Raspberry Pi Imager do not: copy that file off the stick yourself before you use them, and back
+into the stick's `hy300-linux` folder after. `--check` is for a stick that has just been
+written; one that has been used in a projector differs from the image in its first partition.
+
 How far this is tested: it has written one real stick, a 16 GB SanDisk on a Mac (3.9 GB in
-under six minutes, read back and good). On Linux it has read that same stick's details
+under six minutes, read back and good). The keeping and putting back of a saved Android
+recovery has only run against stand-in folders so far. On Linux it has read that same stick's details
 correctly and refused the disks it should (the one the computer runs from, and built-in
 storage), but it has not written a stick there yet. `scripts/test-write-stick.sh` runs the
 stand-in checks on either.

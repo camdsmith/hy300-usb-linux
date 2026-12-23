@@ -257,6 +257,11 @@ def cmd_compare(image, disk):
     if short:
         print("RESULT: NOT CHECKED TO THE END" + ("" if good else ", and differences were already found"))
         return 6
+    if not good and not bad_table and not bad_root:
+        print("RESULT: NOT A FRESH COPY. The Linux system matches; only partition 1 differs. That is "
+              "expected on a stick that has been used in a projector, which keeps files there. On a "
+              "stick written a moment ago it means a bad write: write it again.")
+        return 5
     if not good:
         print("RESULT: NOT GOOD. Write the stick again; if it fails twice, try another stick.")
         return 5

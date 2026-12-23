@@ -91,6 +91,15 @@ echo "G. check only: three changed sectors in partition 1 (what a Mac does when 
 poke $((2048 * 512 + 3)); poke $((2060 * 512)); poke $((3000 * 512 + 100)); run --check "$IMG" teststick
 ok "still good, and says why" '[ $RC = 0 ] && grep -q "3 of 4096 sectors differ" $T/out && grep -q "bookkeeping" $T/out'
 
+python3 - "$T/stick" <<'PY'
+import sys
+with open(sys.argv[1], "r+b") as f:        # 300 more changed sectors in partition 1: a used stick
+    for n in range(300):
+        f.seek((2100 + n) * 512); f.write(b"used")
+PY
+run --check "$IMG" teststick
+ok "many changed sectors in partition 1 only: not a fresh copy, and says what that means" '[ $RC = 5 ] && grep -q "NOT A FRESH COPY" $T/out && grep -q "used in a projector" $T/out'
+
 echo "H. check only: one changed byte in partition 2"
 poke $((7000 * 512 + 9)); run --check "$IMG" teststick
 ok "not good, exit 5" '[ $RC = 5 ] && grep -q "NOT GOOD" $T/out && grep -q "partition 2 (the Linux system): DIFFERS" $T/out'
@@ -117,6 +126,29 @@ if git -C "$HERE" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
 	printf 'IEEE\npassword\npassword\n' | "$HERE/wifi-settings.sh" "$HERE/wifi-test.conf" > "$T/out" 2>&1; RC=$?
 	ok "refuses a place inside the repository that git would pick up" '[ $RC = 1 ] && [ ! -e "$HERE/wifi-test.conf" ] && grep -q "inside a git repository" $T/out'
 fi
+
+echo "N. a used stick that holds a saved Android recovery"
+FAT=$T/fat; KEEPD=$T/keep; R=stock-recovery-abc123.img
+usedstick() {   # a stand-in first partition holding the saved file and its checksum, and an empty keep folder
+	rm -rf "$FAT" "$KEEPD"; mkdir -p "$FAT/hy300-linux"
+	head -c 300000 /dev/urandom > "$FAT/hy300-linux/$R"
+	echo "$(python3 -c 'import hashlib,sys; print(hashlib.sha256(open(sys.argv[1],"rb").read()).hexdigest())' "$FAT/hy300-linux/$R")  $R" > "$FAT/hy300-linux/$R.sha256"
+	cp "$FAT/hy300-linux/$R" "$T/orig"
+}
+runused() { export HY300_STICK_TEST_FAT=$FAT HY300_KEEP_DIR=$KEEPD; run "$@"; unset HY300_STICK_TEST_FAT HY300_KEEP_DIR; }
+stick; usedstick; runused "$IMG"
+ok "written, and the saved file is back on the stick, unchanged" '[ $RC = 0 ] && same && cmp -s "$T/orig" "$FAT/hy300-linux/$R" && [ -f "$FAT/hy300-linux/$R.sha256" ]'
+ok "a copy stays on the computer" 'cmp -s "$T/orig" "$KEEPD/$R" && grep -q "Put back on the stick" $T/out'
+stick; runused "$IMG"
+ok "the same again, with that copy already on the computer" '[ $RC = 0 ] && cmp -s "$T/orig" "$FAT/hy300-linux/$R"'
+stick; usedstick; echo "0000  $R" > "$FAT/hy300-linux/$R.sha256"; runused "$IMG"
+ok "a saved file that fails its checksum: stopped, nothing written" '[ $RC = 1 ] && grep -q "fails its own checksum" $T/out && [ "$(tr -d "\000" < $T/stick | wc -c)" -eq 0 ] && cmp -s "$T/orig" "$FAT/hy300-linux/$R"'
+stick; usedstick; mkdir -p "$KEEPD"; echo other > "$KEEPD/$R"; runused "$IMG"
+ok "a different file of that name already on the computer: stopped, nothing written" '[ $RC = 1 ] && grep -q "different file" $T/out && [ "$(tr -d "\000" < $T/stick | wc -c)" -eq 0 ] && [ "$(cat "$KEEPD/$R")" = other ]'
+stick; usedstick; HY300_STICK_TEST_FAT_GONE=1 runused "$IMG"
+ok "it cannot be put back: says so, exit 7, the copy on the computer is good" '[ $RC = 7 ] && grep -q "could not be put back" $T/out && cmp -s "$T/orig" "$KEEPD/$R" && same'
+stick; rm -rf "$FAT" "$KEEPD"; mkdir -p "$FAT"; runused "$IMG"
+ok "a stick with no saved file: written as usual, nothing kept" '[ $RC = 0 ] && same && [ ! -e "$KEEPD" ] && ! grep -q "Keeping" $T/out'
 
 echo "L. reading what a Mac says about a disk (diskutil info, as a 16 GB SanDisk stick gave it)"
 cat > "$T/stickinfo" <<'INFO'
