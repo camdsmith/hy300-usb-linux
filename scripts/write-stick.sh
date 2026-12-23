@@ -165,9 +165,18 @@ echo "EVERYTHING ON $DISK WILL BE ERASED."
 if [ "${HY300_STICK_YES:-}" = "$DISK" ]; then
 	echo "(confirmed by HY300_STICK_YES=$DISK)"
 else
-	printf 'Type the disk name (%s) to go ahead, anything else to stop: ' "$DISK"
-	read -r answer
-	[ "$answer" = "$DISK" ] || die "stopped: nothing written"
+	# A wrong answer is asked again, twice: people type a password or "yes" here. What was typed
+	# is never shown back or kept, in case it was a password.
+	tries=0
+	while :; do
+		printf 'Type the disk name (%s) and press Enter to go ahead, or only Enter to stop: ' "$DISK"
+		answer=""; read -r answer || true
+		[ "$answer" = "$DISK" ] && break
+		tries=$((tries + 1))
+		case "$answer" in ""|n|N|no|No|NO|q|quit|stop) echo; die "stopped: nothing written";; esac
+		[ "$tries" -lt 3 ] || { echo; die "stopped after three wrong answers: nothing written"; }
+		echo "That was not the disk's name. This question wants the word $DISK, not a password and not yes."
+	done
 fi
 [ -z "$SUDO" ] || sudo -v || die "needs your password (sudo) to write to the raw disk"
 

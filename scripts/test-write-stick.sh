@@ -46,6 +46,11 @@ ok "exit 0 and the stick holds the image" '[ $RC = 0 ] && same'
 echo "C. the wrong name typed at the question"
 stick; ANSWER=no run "$IMG"
 ok "stopped, nothing written" '[ $RC = 1 ] && grep -q "nothing written" $T/out && ! same'
+stick; ANSWER=$'yes\nhunter2\nteststick' run "$IMG"
+ok "two wrong answers and then the name: asked again, then written" '[ $RC = 0 ] && same && [ "$(grep -c "not the disk" $T/out)" = 2 ]'
+ok "a wrong answer is not shown back" '! grep -q hunter2 $T/out'
+stick; ANSWER=$'yes\nyes\nyes\nteststick' run "$IMG"
+ok "three wrong answers: stopped, nothing written" '[ $RC = 1 ] && grep -q "three wrong answers" $T/out && ! same'
 
 echo "D. a stick too small for the image"
 stick 4; run "$IMG"
