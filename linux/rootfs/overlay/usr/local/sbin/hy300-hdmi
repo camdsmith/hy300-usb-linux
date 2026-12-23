@@ -1,0 +1,147 @@
+#!/bin/sh
+# Show the projector's HDMI input full-screen.
+#
+#   hy300-hdmi          wait for a picture on the HDMI socket and show it
+#                       (Esc, q or the remote's back button closes it)
+#   hy300-hdmi status   say what the HDMI chip sees, and stop
+#   hy300-hdmi bars     show the HDMI chip's own colour bars: a test of everything
+#                       except the socket
+#
+# Work in progress: the chip does not yet lock onto a real HDMI signal, so only "bars"
+# shows a picture (see linux/hdmiin/README.md in the source). The picture goes from the HDMI
+# chip to the processor's camera input, the camera block scales it to the screen, and mpv
+# shows it.
+set -u
+MODE=${1:-show}
+M=/dev/media0
+V=/dev/video0
+L=/var/log/hy300/hdmi.log
+FLAG=/run/hy300-hdmi.changed
+export DISPLAY="${DISPLAY:-:0}" XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/0}"
+
+say() { echo "$*"; echo "$(date) $*" >> "$L" 2>/dev/null; }
+die() { say "$*"; exit 1; }
+
+case "$MODE" in show|status|bars) ;; *) sed -n '2,9p' "$0" | cut -c3-; exit 2;; esac
+
+# The driver cannot be unloaded once it has joined the camera pipeline, so its mode
+# (HDMI socket or colour bars) is fixed until the next restart.
+if [ ! -d /sys/module/rk628_hdmiin ]; then
+	if [ "$MODE" = bars ]; then
+		modprobe rk628_hdmiin test_pattern=1 test_mode=1
+	else
+		modprobe rk628_hdmiin
+	fi || die "The HDMI driver did not load. This kernel may not have it."
+fi
+BARS=$(cat /sys/module/rk628_hdmiin/parameters/test_pattern 2>/dev/null || echo 0)
+if [ "$MODE" = bars ] && [ "$BARS" = 0 ]; then
+	die "The HDMI driver is already loaded for the socket. Restart the projector, then run 'hy300-hdmi bars' first."
+fi
+if [ "$MODE" = show ] && [ "$BARS" != 0 ]; then
+	die "The HDMI driver is in colour-bar mode. Restart the projector to use the HDMI socket."
+fi
+
+# the chip's name in the camera pipeline, for example "m00_b_rk628-csi 2-0050"
+SRC=""
+n=0
+while [ "$n" -lt 20 ]; do
+	SRC=$(media-ctl -d $M -p 2>/dev/null |
+		sed -n 's/^- entity [0-9]*: \(m[0-9]*_[a-z]_rk628-csi [^ ]*\) (.*/\1/p' | head -n 1)
+	[ -n "$SRC" ] && break
+	sleep 0.5; n=$((n + 1))
+done
+[ -n "$SRC" ] || die "The HDMI chip did not appear in the camera pipeline."
+
+# "W H" of the picture the chip has, or nothing while it has none (it then reports 64x64)
+size() {
+	media-ctl -d $M --get-v4l2 "'$SRC':0" 2>/dev/null |
+		sed -n 's/.*fmt:[A-Z0-9_]*\/\([0-9]*\)x\([0-9]*\).*/\1 \2/p' | grep -v '^64 64$'
+}
+
+if [ "$MODE" = status ]; then
+	S=$(size)
+	if [ "$BARS" != 0 ]; then
+		say "Colour-bar mode, $(echo "${S:-no size}" | tr ' ' x). The HDMI socket is not used until the next restart."
+		exit 0
+	fi
+	if [ -n "$S" ]; then
+		say "HDMI picture: $(echo "$S" | tr ' ' x)."
+	else
+		say "No HDMI picture."
+	fi
+	# what the chip's receiver reports, where the kernel's debug files are mounted
+	for f in /sys/kernel/debug/rk628/*/hdmirx/status; do
+		[ -r "$f" ] && head -n 4 "$f"
+	done
+	exit 0
+fi
+
+command -v mpv >/dev/null || die "mpv is not installed."
+SCREEN=$(xrandr 2>/dev/null | sed -n 's/^ *\([0-9]*\)x\([0-9]*\) .*\*.*/\1 \2/p' | head -n 1)
+SCREEN=${SCREEN:-1024 600}
+
+# IW IH -> the size to show it at: as large as fits the screen, never larger than the
+# source, even numbers
+fit() {
+	# shellcheck disable=SC2086
+	set -- $1 $2 $SCREEN
+	awk -v iw="$1" -v ih="$2" -v sw="$3" -v sh="$4" 'BEGIN {
+		s = sw / iw; if (sh / ih < s) s = sh / ih; if (s > 1) s = 1
+		ow = int(iw * s / 2 + 0.5) * 2; oh = int(ih * s / 2 + 0.5) * 2
+		print ow, oh }'
+}
+
+# set the camera pipeline for a IW x IH picture, scaled to OW x OH by the camera block
+pipeline() {
+	IN="${1}x${2}"; OUT="${3}x${4}"
+	media-ctl -d $M -l "'$SRC':0 -> 'rkisp1_csi':0 [1]" &&
+	media-ctl -d $M -l "'rkisp1_csi':1 -> 'rkisp1_isp':0 [1]" &&
+	media-ctl -d $M -l "'rkisp1_isp':2 -> 'rkisp1_resizer_mainpath':0 [1]" &&
+	media-ctl -d $M --set-v4l2 "'$SRC':0 [fmt:UYVY8_1X16/$IN field:none]" &&
+	media-ctl -d $M --set-v4l2 "'rkisp1_csi':0 [fmt:UYVY8_1X16/$IN field:none]" &&
+	media-ctl -d $M --set-v4l2 "'rkisp1_csi':1 [fmt:UYVY8_1X16/$IN field:none]" &&
+	media-ctl -d $M --set-v4l2 "'rkisp1_isp':0 [fmt:UYVY8_1X16/$IN field:none crop:(0,0)/$IN]" &&
+	media-ctl -d $M --set-v4l2 "'rkisp1_isp':2 [fmt:YUYV8_2X8/$IN field:none crop:(0,0)/$IN]" &&
+	media-ctl -d $M --set-v4l2 "'rkisp1_resizer_mainpath':0 [fmt:YUYV8_2X8/$IN crop:(0,0)/$IN]" &&
+	media-ctl -d $M --set-v4l2 "'rkisp1_resizer_mainpath':1 [fmt:YUYV8_1_5X8/$OUT]" &&
+	v4l2-ctl -d $V --set-fmt-video="width=$3,height=$4,pixelformat=NV12"
+}
+
+WATCH=""
+trap '[ -n "$WATCH" ] && kill "$WATCH" 2>/dev/null; rm -f "$FLAG"' EXIT
+waited=0
+while :; do
+	S=$(size)
+	if [ -z "$S" ]; then
+		[ "$waited" = 0 ] && say "Waiting for a picture on the HDMI socket (Ctrl-C to stop)..."
+		waited=1; sleep 2; continue
+	fi
+	waited=0
+	# shellcheck disable=SC2086
+	OUTSIZE=$(fit $S)
+	say "Picture $(echo "$S" | tr ' ' x), shown at $(echo "$OUTSIZE" | tr ' ' x)."
+	# shellcheck disable=SC2086
+	pipeline $S $OUTSIZE >> "$L" 2>&1 || die "The camera pipeline refused that size (details in $L)."
+	rm -f "$FLAG"
+	# shellcheck disable=SC2086
+	set -- $OUTSIZE
+	mpv --no-config --fs --no-audio --no-osc --untimed --profile=low-latency \
+		--profile=fast --fbo-format=rgba8 --dither=no --title="HDMI input" \
+		--input-conf=/etc/hy300/hdmi-mpv-input.conf \
+		--demuxer=lavf --demuxer-lavf-format=video4linux2 \
+		--demuxer-lavf-o="video_size=${1}x${2},input_format=nv12" \
+		"av://v4l2:$V" >> "$L" 2>&1 &
+	MPV=$!
+	# close the player when the picture changes size or goes away, so it can be set up again
+	( while sleep 2; do
+		[ "$(size)" = "$S" ] || { touch "$FLAG"; kill "$MPV" 2>/dev/null; exit 0; }
+	done ) &
+	WATCH=$!
+	wait "$MPV"; RC=$?
+	kill "$WATCH" 2>/dev/null; WATCH=""
+	if [ ! -e "$FLAG" ]; then        # closed by the viewer, or the player failed: done
+		[ "$RC" = 0 ] || say "The player stopped with an error (details in $L)."
+		break
+	fi
+	say "The picture changed."
+done

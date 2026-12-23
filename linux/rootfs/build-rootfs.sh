@@ -54,7 +54,8 @@ else
 	xfce4-session xfwm4 xfce4-panel xfdesktop4 xfce4-settings xfconf xfce4-terminal xfce4-appfinder
 	xfce4-notifyd xfce4-whiskermenu-plugin yaru-theme-gtk yaru-theme-icon gtk2-engines-pixbuf
 	x11vnc fonts-noto-core librsvg2-common
-	alsa-utils pipewire pipewire-pulse pipewire-alsa wireplumber pulseaudio-utils xfce4-pulseaudio-plugin"
+	alsa-utils pipewire pipewire-pulse pipewire-alsa wireplumber pulseaudio-utils xfce4-pulseaudio-plugin
+	v4l-utils"
 fi
 # shellcheck disable=SC2086
 chroot "$R" env DEBIAN_FRONTEND=noninteractive apt-get -q install -y --no-install-recommends $PKGS \
@@ -80,6 +81,16 @@ if [ -d /wifi ] && ls /wifi/*.ko >/dev/null 2>&1; then
 	cp /wifi/firmware/SWT6621S_* /wifi/firmware/sv6160lite.nvbin "$R/lib/firmware/"
 	chroot "$R" depmod -a "$KV" 2>/dev/null || true
 	echo "Wi-Fi modules for $KV and firmware added"
+fi
+# HDMI input driver (linux/hdmiin/build.sh), if it is mounted at /hdmiin. The same rule: it must
+# come from the same kernel build. hy300-hdmi loads it when it is wanted; the overlay's
+# /etc/modprobe.d/hy300-hdmiin.conf keeps it from loading by itself.
+if [ -f /hdmiin/rk628-hdmiin.ko ]; then
+	KV=$(strings /hdmiin/rk628-hdmiin.ko | sed -n 's/^vermagic=\([^ ]*\).*/\1/p' | head -n 1)
+	mkdir -p "$R/lib/modules/$KV/extra"
+	cp /hdmiin/rk628-hdmiin.ko "$R/lib/modules/$KV/extra/"
+	chroot "$R" depmod -a "$KV" 2>/dev/null || true
+	echo "HDMI input driver for $KV added"
 fi
 echo hy300 > "$R/etc/hostname"
 printf '127.0.0.1 localhost\n127.0.1.1 hy300\n' > "$R/etc/hosts"

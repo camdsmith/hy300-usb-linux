@@ -14,6 +14,7 @@
 #   zig 0.16.0              by sha256 (builds the static restart helper)    linux/Dockerfile*
 #   Linux 6.18.65           by kernel.org's signature, from the pinned stable-kernel key   linux/build.sh
 #   Seekwave driver and firmware   commit e49829a, tarball by sha256        linux/wifi/build-swt6621s.sh
+#   HDMI input driver       source in this repository (from Rockchip's kernel)   linux/hdmiin/
 #   update signing key      Rockchip's public SDK test key, by sha256 (below)
 # The Debian packages come from deb.debian.org on the day; out/rootfs/manifest.txt lists every
 # version that went in. Repeatable, but not bit-for-bit identical: timestamps, filesystem IDs and the
@@ -77,6 +78,8 @@ if has wifi; then
 	say "2/5 Seekwave SWT6621S Wi-Fi/Bluetooth modules and firmware"
 	fetch "https://api.github.com/repos/retro98boy/swt6621s/tarball/$SWT_COMMIT" "$SWT_SHA" "$SWT_TAR"
 	VARIANT=desk3 linux/wifi/build-swt6621s.sh "$SWT_TAR"
+	say "2/5 (second part) HDMI input driver"
+	VARIANT=desk3 linux/hdmiin/build.sh
 fi
 
 if has rootfs; then
@@ -95,8 +98,11 @@ if has rootfs; then
 		[ -f "$WIFI_CONF" ] || die "WIFI_CONF: no such file: $WIFI_CONF"
 		WIFI_MOUNT=(-v "$(cd "$(dirname "$WIFI_CONF")" && pwd)/$(basename "$WIFI_CONF"):/wificonf:ro")
 	fi
+	# the HDMI input driver goes in if the wifi step built it
+	HDMI_MOUNT=()
+	[ ! -f "$OUT/linux-desk3/hdmiin/rk628-hdmiin.ko" ] || HDMI_MOUNT=(-v "$OUT/linux-desk3/hdmiin:/hdmiin:ro")
 	docker run --rm --privileged --platform linux/arm64 -v "$TOP/linux/rootfs:/src:ro" -v "$OUT/rootfs:/out" \
-		${WIFI_MOUNT[@]+"${WIFI_MOUNT[@]}"} \
+		${WIFI_MOUNT[@]+"${WIFI_MOUNT[@]}"} ${HDMI_MOUNT[@]+"${HDMI_MOUNT[@]}"} \
 		-v "$OUT/linux-desk3/wifi:/wifi:ro" -e SRC_REV="$REV" ${AUTHKEY:+-e AUTHKEY} -e HU="$HU" -e HG="$HG" \
 		hy300-build:arm64 bash -c 'rc=0; bash /src/build-rootfs-stick.sh || rc=$?; chown -R "$HU:$HG" /out 2>/dev/null || true; exit $rc'
 	(cd "$OUT/rootfs" && { sha256sum -c SHA256SUMS 2>/dev/null || shasum -a 256 -c SHA256SUMS; })

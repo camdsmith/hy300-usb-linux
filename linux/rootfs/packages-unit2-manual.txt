@@ -122,6 +122,7 @@ thunar
 tzdata
 udev
 util-linux
+v4l-utils
 weston
 wireplumber
 wpasupplicant

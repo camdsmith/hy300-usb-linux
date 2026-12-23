@@ -42,18 +42,32 @@ The BT.1120 variant of the driver (`rk628_bt1120_v4l2.c`) is left out; this boar
 
 ## Build
 
-After a kernel build (`STEPS=kernel ./build-all.sh`), against the same build tree:
+`./build-all.sh` builds the driver in its `wifi` step and puts it in the stick image. On its
+own, after a kernel build (`STEPS=kernel ./build-all.sh`):
 
 ```sh
-docker run --rm --network none -v hy300-build-desk3-work:/build -v "$PWD/linux/hdmiin":/src hy300-build:arm64 bash -c \
-  'make -C /build/linux-* ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- O=/build/kbuild M=/src modules'
+linux/hdmiin/build.sh        # gives out/linux-desk3/hdmiin/rk628-hdmiin.ko
 ```
-
-That gives `rk628-hdmiin.ko`. It is not yet built by `build-all.sh` or put in the stick image.
 
 The kernel side is already in the tree and the configuration (`linux/desk3.fragment`,
 `linux/dts/rk3326-hy300-unit3.dts`): the camera interface (`rkisp1`), its CSI D-PHY, and the
 chip's node on I2C bus 2 at address 0x50.
+
+## Using it on the projector
+
+The driver does not load by itself. One command loads it and shows the picture full-screen,
+from a terminal or from "HDMI input" in the menu:
+
+```sh
+hy300-hdmi           # wait for a picture on the HDMI socket and show it
+hy300-hdmi status    # say what the chip sees
+hy300-hdmi bars      # the chip's own colour bars, 1920x1080: a test of everything but the socket
+```
+
+Esc, `q` or the remote's back button closes the picture. The camera block scales the picture
+to the screen, so the player only handles a screen-sized picture. Until the receiver locks (see
+below), only `bars` shows anything. The driver cannot be unloaded, so after `bars` the socket
+needs a restart, and the other way round.
 
 ## Where it stands (23 Dec 2026, one TXCZ projector)
 
@@ -71,7 +85,8 @@ Works:
     correct line for line
   - 1280x720 at 60: 604 frames, none lost
   - 1920x1080 at 30 and at 50, and 640x480 at 60: 300 frames each, none lost
-- showing that capture full-screen on the projector with `mpv` (tried at 1280x720)
+- showing it on the projector: `hy300-hdmi bars` puts the 1920x1080 bars on the screen, scaled
+  to 1024x576 by the camera block, and the player takes every frame (302 of 302 in 5 seconds)
 
 Does not work yet:
 
@@ -80,9 +95,12 @@ Does not work yet:
   output in either polarity. Checked on our side and found in order: the EDID the chip offers
   reads back whole and valid, the receiver's own registers can be read and written, the enable
   line Android holds high (`HDMI_EN`, GPIO3_A7) is high, and the reset, interrupt and
-  plug-detect lines are the ones the stock device tree names. Not yet known whether the source
-  was sending anything at the time: the next test is a source that is known to be on (a
-  laptop), or the same source on a monitor first.
+  plug-detect lines are the ones the stock device tree names. The stock Android kernel carries
+  an older copy of this same driver; its machine code was read for the two things that decide a
+  lock, and both match: it drives the hot-plug line the same way round, and it starts the
+  receiver with the same register values. So nothing found on our side explains it. Not yet
+  known whether the source was sending anything at the time: the next test is a source that is
+  known to be on (a laptop), or the same source on a monitor first.
 - so a real HDMI picture has never been captured. The colour bars prove the path behind the
   receiver, not the receiver
 - sound from HDMI is not attempted
@@ -115,16 +133,11 @@ off, put straight into Y, U and V, in bands 128 lines tall. They look odd as col
 band comes out pink, not white). What matters is that every line of a band is identical and the
 edges fall exactly on lines 128, 256 and so on.
 
-To watch it on the projector (from a terminal on its desktop), set the last two lines to
-`YUYV8_1_5X8` and `NV12`, then:
-
-```sh
-mpv --fs --profile=low-latency --untimed --demuxer-lavf-format=video4linux2 \
-    --demuxer-lavf-o=video_size=1280x720,input_format=nv12 av://v4l2:/dev/video0
-```
-
-The same commands, with the real size in place of 1280x720, are what a real HDMI picture will
-need once the receiver locks.
+`hy300-hdmi` runs the same set-up with the size the chip reports, with two changes: the last two
+lines ask for `YUYV8_1_5X8` and `NV12` at the size of the screen, and `mpv` then plays
+`av://v4l2:/dev/video0`. With mpv's default settings the player only kept up with half the
+frames of a 1920x1080 picture at 60 a second; with `--profile=fast --fbo-format=rgba8
+--dither=no` it takes them all.
 
 `rkisp1` counts its own faults in `/sys/kernel/debug/ff4a0000.isp/` (`data_loss`,
 `inform_size_error`, `mipi_error`). They should not move while a capture runs, apart from one or
