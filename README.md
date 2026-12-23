@@ -114,7 +114,8 @@ Should work, but not tested yet:
 
 Not working yet:
 
-- the HDMI input (a driver is being ported, see `linux/hdmiin/`)
+- the HDMI input: the path from the HDMI chip to the screen works with the chip's own test
+  picture, but the chip does not yet lock onto a real HDMI signal (see `linux/hdmiin/`)
 - the remote's power button and three of its other buttons
 - Wi-Fi at full speed (it uses one of its four data lines for now)
 - the clock, until Wi-Fi connects (the projector has no clock battery)

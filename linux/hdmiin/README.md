@@ -31,6 +31,12 @@ The BT.1120 variant of the driver (`rk628_bt1120_v4l2.c`) is left out; this boar
 - no `rk_hdmirx` class device (its sysfs files for audio rate, ARC and EDID are gone)
 - Rockchip's `rockchip,camera-module-*` tree properties are optional
 - `hpd_invert=0/1` on the module command line overrides `hpd-output-inverted` from the tree
+- the picture format is reported as `UYVY8_1X16`, the name mainline uses for this format on a
+  camera link (Rockchip's kernel calls it `UYVY8_2X8`, which mainline's `rkisp1` refuses)
+- the pixel-rate control gives the rate that matches the link speed the chip is really set to.
+  Mainline's `rkisp1` sets up its receiver from that number; Rockchip's driver reported a fixed
+  600 MHz, which asks the receiver for a speed this processor does not have
+- a test mode, `test_pattern=1` (or `2`), see below
 
 ## Build
 
@@ -56,23 +62,72 @@ Works:
 - the camera pipeline forms: `rk628 -> rkisp1_csi -> rkisp1_isp -> resizers -> /dev/video0, 1`
 - the plug-detect line follows the cable (low while a source is plugged in), and the driver's
   hot-plug output toggles a line on the board
+- **the whole path after the HDMI receiver**, tested with the chip's own colour bars (the test
+  mode below): chip, 4-lane camera link, the processor's receiver and `rkisp1`, out of
+  `/dev/video0`. At 1280x720 it captures 59.9 frames a second, the bars sit on exact lines and
+  five frames in a row were byte-for-byte the same, so the link carries the data without errors
+- showing that capture full-screen on the projector with `mpv`
 
 Does not work yet:
 
 - **no lock on the incoming signal.** With an HDMI source plugged in, the chip measures no clock
   at all (clock-measure register 0x3009c low half = 0, SCDC registers 0), with the hot-plug
-  output in either polarity. Not yet known whether the source was sending anything at the time:
-  the next test is a source that is known to be on (a laptop), or the same source on a monitor
-  first.
-- everything after the lock is untried: timings, the CSI output, a captured frame, a viewer
+  output in either polarity. Checked on our side and found in order: the EDID the chip offers
+  reads back whole and valid, the receiver's own registers can be read and written, the enable
+  line Android holds high (`HDMI_EN`, GPIO3_A7) is high, and the reset, interrupt and
+  plug-detect lines are the ones the stock device tree names. Not yet known whether the source
+  was sending anything at the time: the next test is a source that is known to be on (a
+  laptop), or the same source on a monitor first.
+- so a real HDMI picture has never been captured. The colour bars prove the path behind the
+  receiver, not the receiver
+- 1920x1080 through the camera path is untried
 - sound from HDMI is not attempted
 
-Two traps found on the way:
+## Testing the camera path without an HDMI source
+
+Load the module with `test_pattern=1` and it stops looking at the HDMI socket. It acts as if a
+source had locked and, when a capture starts, sends the chip's built-in colour bars
+(`test_pattern=2` turns the bars the other way). `test_mode` picks the size: `0` 1280x720 at 60
+(the default), `1` 1920x1080 at 60, `2` 640x480 at 60.
+
+```sh
+insmod rk628-hdmiin.ko test_pattern=1
+S="m00_b_rk628-csi 2-0050"
+media-ctl -d /dev/media0 --set-v4l2 "'$S':0 [fmt:UYVY8_1X16/1280x720 field:none]"
+media-ctl -d /dev/media0 --set-v4l2 "'rkisp1_csi':0 [fmt:UYVY8_1X16/1280x720 field:none]"
+media-ctl -d /dev/media0 --set-v4l2 "'rkisp1_csi':1 [fmt:UYVY8_1X16/1280x720 field:none]"
+media-ctl -d /dev/media0 --set-v4l2 "'rkisp1_isp':0 [fmt:UYVY8_1X16/1280x720 field:none crop:(0,0)/1280x720]"
+media-ctl -d /dev/media0 --set-v4l2 "'rkisp1_isp':2 [fmt:YUYV8_2X8/1280x720 field:none crop:(0,0)/1280x720]"
+media-ctl -d /dev/media0 --set-v4l2 "'rkisp1_resizer_mainpath':0 [fmt:YUYV8_2X8/1280x720 crop:(0,0)/1280x720]"
+media-ctl -d /dev/media0 --set-v4l2 "'rkisp1_resizer_mainpath':1 [fmt:YUYV8_2X8/1280x720]"
+v4l2-ctl -d /dev/video0 --set-fmt-video=width=1280,height=720,pixelformat=YUYV
+v4l2-ctl -d /dev/video0 --stream-mmap=4 --stream-count=5 --stream-to=bars.yuv
+```
+
+The bars are not a broadcast test card: each one is the three channels set fully on or fully
+off, put straight into Y, U and V, in bands 128 lines tall. They look odd as colours (the top
+band comes out pink, not white). What matters is that every line of a band is identical and the
+edges fall exactly on lines 128, 256 and so on.
+
+To watch it on the projector (from a terminal on its desktop), set the last two lines to
+`YUYV8_1_5X8` and `NV12`, then:
+
+```sh
+mpv --fs --profile=low-latency --untimed --demuxer-lavf-format=video4linux2 \
+    --demuxer-lavf-o=video_size=1280x720,input_format=nv12 av://v4l2:/dev/video0
+```
+
+The same commands, with the real size in place of 1280x720, are what a real HDMI picture will
+need once the receiver locks.
+
+Three traps found on the way:
 
 - reading `/sys/kernel/debug/rk628/2-0050/registers/adapter` hangs the chip's I2C bus (both lines
   held low) until the chip is reset. Do not read that file on an RK628F.
 - once the pipeline has formed, the module cannot be unloaded (`rmmod` says it is in use);
-  restart to load a new build.
+  restart to load a new build, or to switch the test mode on or off.
+- `rkisp1` only offers the multi-plane capture interface. `v4l2-ctl` and `mpv` (FFmpeg 7.1)
+  handle it; older tools that expect a plain webcam will say it is not a capture device.
 
 ## Trying a new kernel without writing it to the projector
 

@@ -57,6 +57,14 @@ static int hpd_invert = -1;
 module_param(hpd_invert, int, 0444);
 MODULE_PARM_DESC(hpd_invert, "override hpd-output-inverted (0 or 1; -1 = from the device tree)");
 
+static int test_pattern;
+module_param(test_pattern, int, 0444);
+MODULE_PARM_DESC(test_pattern, "1 or 2: with no HDMI source, send the chip's own colour bars (across or down) to test the CSI link");
+
+static int test_mode;
+module_param(test_mode, int, 0444);
+MODULE_PARM_DESC(test_mode, "timings for test_pattern: 0 = 1280x720p60, 1 = 1920x1080p60, 2 = 640x480p60");
+
 #define DRIVER_VERSION			KERNEL_VERSION(0, 0x1, 0x0)
 #define RK628_CSI_NAME			"rk628-csi"
 
@@ -413,6 +421,9 @@ static int rk628_csi_format_change(struct v4l2_subdev *sd);
 static void enable_stream(struct v4l2_subdev *sd, bool enable);
 static void rk628_hdmirx_vid_enable(struct v4l2_subdev *sd, bool en);
 static void rk628_csi_set_csi(struct v4l2_subdev *sd);
+static u32 rk628_csi_get_lane_rate_mbps(struct rk628_csi *csi);
+static int rk628_find_best_link_freq(u32 rate);
+static u64 rk628_csi_pixel_rate(struct rk628_csi *csi, u32 lane_mbps);
 static void rk628_hdmirx_hpd_ctrl(struct v4l2_subdev *sd, bool en);
 static bool rk628_rcv_supported_res(struct v4l2_subdev *sd, u32 width,
 				    u32 height);
@@ -429,6 +440,9 @@ static bool tx_5v_power_present(struct v4l2_subdev *sd)
 {
 	bool ret;
 	struct rk628_csi *csi = to_csi(sd);
+
+	if (test_pattern)
+		return true;
 
 	ret = rk628_hdmirx_tx_5v_power_detect(csi->plugin_det_gpio);
 	v4l2_dbg(2, debug, sd, "%s: %d\n", __func__, ret);
@@ -513,7 +527,7 @@ static int rk628_csi_get_detected_timings(struct v4l2_subdev *sd,
 	if (csi->rk628->is_10bit)
 		csi->mbus_fmt_code = MEDIA_BUS_FMT_YUYV10_2X10;
 	else if (csi->rk628->tx_mode == CSI_MODE)
-		csi->mbus_fmt_code = MEDIA_BUS_FMT_UYVY8_2X8;
+		csi->mbus_fmt_code = MEDIA_BUS_FMT_UYVY8_1X16;
 	else
 		csi->mbus_fmt_code = MEDIA_BUS_FMT_RGB888_1X24;
 
@@ -597,6 +611,38 @@ static void rk628_hdmirx_config_all(struct v4l2_subdev *sd)
 	}
 }
 
+/*
+ * Test mode (module parameter test_pattern): no HDMI source is needed. Act as
+ * if a source with fixed timings had locked, so that starting the stream sends
+ * the scaler's own colour bars down the CSI link.
+ */
+static void rk628_csi_test_pattern_setup(struct v4l2_subdev *sd)
+{
+	static const struct v4l2_dv_timings modes[] = {
+		V4L2_DV_BT_CEA_1280X720P60,
+		V4L2_DV_BT_CEA_1920X1080P60,
+		V4L2_DV_BT_CEA_640X480P59_94,
+	};
+	struct rk628_csi *csi = to_csi(sd);
+	const struct v4l2_dv_timings *t;
+	u32 rate;
+
+	if (!csi->nosignal)
+		return;
+
+	t = &modes[clamp(test_mode, 0, (int)ARRAY_SIZE(modes) - 1)];
+	csi->src_timings = *t;
+	csi->timings = *t;
+	csi->rk628->is_10bit = false;
+	csi->rk628->dual_mipi = false;
+	csi->rk628->tx_mode = csi->plat_data->tx_mode;
+	csi->nosignal = false;
+	rate = rk628_csi_get_lane_rate_mbps(csi);
+	v4l2_ctrl_s_ctrl(csi->link_freq, rk628_find_best_link_freq(rate));
+	v4l2_ctrl_s_ctrl_int64(csi->pixel_rate, rk628_csi_pixel_rate(csi, rate));
+	v4l2_print_dv_timings(sd->name, "test pattern, no HDMI source used: ", t, false);
+}
+
 static void rk628_csi_delayed_work_enable_hotplug(struct work_struct *work)
 {
 	struct delayed_work *dwork = to_delayed_work(work);
@@ -606,6 +652,11 @@ static void rk628_csi_delayed_work_enable_hotplug(struct work_struct *work)
 	bool plugin;
 
 	mutex_lock(&csi->confctl_mutex);
+	if (test_pattern) {
+		rk628_csi_test_pattern_setup(sd);
+		mutex_unlock(&csi->confctl_mutex);
+		return;
+	}
 	rk628_set_bg_enable(csi->rk628, false);
 	csi->avi_rcv_rdy = false;
 	plugin = tx_5v_power_present(sd);
@@ -663,6 +714,9 @@ static void rk628_delayed_work_res_change(struct work_struct *work)
 			delayed_work_res_change);
 	struct v4l2_subdev *sd = &csi->sd;
 	bool plugin;
+
+	if (test_pattern)
+		return;
 
 	mutex_lock(&csi->confctl_mutex);
 	rk628_set_bg_enable(csi->rk628, false);
@@ -993,7 +1047,7 @@ static void enable_stream(struct v4l2_subdev *sd, bool en)
 			return;
 		}
 
-		if (rk628_hdmirx_scdc_ced_err(csi->rk628) == CED_FULL) {
+		if (!test_pattern && rk628_hdmirx_scdc_ced_err(csi->rk628) == CED_FULL) {
 			rk628_hdmirx_plugout(sd);
 			schedule_delayed_work(&csi->delayed_work_enable_hotplug,
 					      msecs_to_jiffies(800));
@@ -1006,6 +1060,11 @@ static void enable_stream(struct v4l2_subdev *sd, bool en)
 			enable_csitx(sd);
 
 		rk628_hdmirx_vid_enable(sd, true);
+		if (test_pattern) {
+			rk628_i2c_write(csi->rk628, GRF_SCALER_CON0, SCL_COLOR_BAR_EN(1));
+			rk628_i2c_write(csi->rk628, GRF_SCALER_CON0,
+					SCL_COLOR_VER_EN(test_pattern == 2 ? 1 : 0));
+		}
 		if (csi->rk628->tx_mode == CSI_MODE &&
 		    csi->rk628->version >= RK628F_VERSION) {
 			msleep(20);
@@ -1305,7 +1364,7 @@ static void rk628_csi_set_csi(struct v4l2_subdev *sd)
 			rk628_post_process_csc_en(csi->rk628, true, true);
 	}
 	/* if avi packet is not stable, reset ctrl*/
-	if (!avi_rdy) {
+	if (!avi_rdy && !test_pattern) {
 		csi->nosignal = true;
 		schedule_delayed_work(&csi->delayed_work_enable_hotplug, HZ / 20);
 	}
@@ -2273,6 +2332,21 @@ static u32 rk628_csi_get_lane_rate_mbps(struct rk628_csi *csi)
 	return lane_rate;
 }
 
+/*
+ * Mainline receivers (rkisp1) work the lane rate out as
+ * pixel rate * bits per pixel / lanes. Report the pixel rate that gives the
+ * lane rate the transmitter is really set to, not a fixed maximum.
+ */
+static u64 rk628_csi_pixel_rate(struct rk628_csi *csi, u32 lane_mbps)
+{
+	u8 bpp = csi->rk628->is_10bit ? 20 : 16;
+
+	if (csi->rk628->tx_mode != CSI_MODE)
+		return RK628_CSI_PIXEL_RATE_HIGH;
+
+	return div_u64((u64)lane_mbps * 1000000 * csi->csi_lanes_in_use, bpp);
+}
+
 static int rk628_find_best_link_freq(u32 rate)
 {
 	u32 dist;
@@ -2326,7 +2400,7 @@ static int rk628_csi_get_fmt(struct v4l2_subdev *sd,
 
 	index = rk628_find_best_link_freq(rate);
 	__v4l2_ctrl_s_ctrl(csi->link_freq, index);
-	__v4l2_ctrl_s_ctrl_int64(csi->pixel_rate, RK628_CSI_PIXEL_RATE_HIGH);
+	__v4l2_ctrl_s_ctrl_int64(csi->pixel_rate, rk628_csi_pixel_rate(csi, rate));
 
 	mutex_unlock(&csi->confctl_mutex);
 	v4l2_dbg(1, debug, sd, "%s: fmt code:%d, w:%d, h:%d, field code:%d\n",
@@ -2377,7 +2451,7 @@ static int rk628_csi_set_fmt(struct v4l2_subdev *sd,
 	}
 
 	switch (mbus_fmt->code) {
-	case MEDIA_BUS_FMT_UYVY8_2X8:
+	case MEDIA_BUS_FMT_UYVY8_1X16:
 	case MEDIA_BUS_FMT_RGB888_1X24:
 	case MEDIA_BUS_FMT_YUYV10_2X10:
 		break;
@@ -3186,6 +3260,9 @@ static irqreturn_t plugin_detect_irq(int irq, void *dev_id)
 		.type = RK_HDMIRX_V4L2_EVENT_SIGNAL_LOST,
 	};
 
+	if (test_pattern)
+		return IRQ_HANDLED;
+
 	if (csi->rk628->tx_mode == DSI_MODE)
 		rk628_dsi_disable(sd);
 	if (csi->rk628->tx_mode == CSI_MODE) {
@@ -3453,7 +3530,7 @@ put_node:
 }
 
 static const struct rk628_plat_data rk628_csi_data = {
-	.bus_fmt = MEDIA_BUS_FMT_UYVY8_2X8,
+	.bus_fmt = MEDIA_BUS_FMT_UYVY8_1X16,
 	.tx_mode = CSI_MODE,
 };
 
@@ -3774,7 +3851,7 @@ static int rk628_csi_probe(struct i2c_client *client)
 	if (csi->rk628->tx_mode == DSI_MODE)
 		csi->mbus_fmt_code = MEDIA_BUS_FMT_RGB888_1X24;
 	else
-		csi->mbus_fmt_code = MEDIA_BUS_FMT_UYVY8_2X8;
+		csi->mbus_fmt_code = MEDIA_BUS_FMT_UYVY8_1X16;
 
 	memset(facing, 0, sizeof(facing));
 	if (strcmp(csi->module_facing, "back") == 0)
