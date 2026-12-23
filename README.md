@@ -1,145 +1,185 @@
-# HY300 projector: Linux from a USB stick
+# Linux on the HY300 projector, from a USB stick
 
-Run a real Linux desktop (mainline Linux 6.18, Debian 13, Xfce) on the cheap **HY300 mini
-projector** from a USB stick. Android stays: take the stick out and it is the projector it was.
+The HY300 is one of those cheap mini projectors that runs Android. This project lets it run an
+ordinary Linux desktop instead, straight off a USB stick.
 
-No soldering, no cables to a computer, no opening the case. Write one image to a USB stick, put it
-in, switch on.
+You don't solder anything, you don't open the case and you don't need a cable to a computer. You
+write one image to a USB stick, plug it in and switch the projector on. Pull the stick out and it is
+the same Android projector it was before.
 
-> Tested on one projector so far (see [Status](#status)). Read the whole page before you try it.
+> This has been tested on one projector so far. The stick checks what it is running on before it
+> changes anything, but please read this page to the end before you try it.
 
-## Which projectors
+## Will it work on mine?
 
-Many different projectors are sold as "HY300". This only works on the one with a **Rockchip
-RK3326 (or RK3326S)** chip on the board the firmware calls **TXCZ**, running **Android 12**
-(build `rk3326_sgo`). Projectors with an Allwinner H713 chip, which are also sold as HY300, are a
-different machine and are not supported.
+Not on every one. "HY300" is the name on the case, and several quite different projectors are sold
+in it.
 
-You do not have to open anything to check: the stick checks for itself. If your projector is not
-the right one, nothing is written, the package renames itself to `txupdate-stopped-…zip` and the
-reason is in `hy300-linux/stickboot-last.log` on the stick.
+This works on the version with a **Rockchip RK3326** (or RK3326S) chip, on the board the firmware
+calls **TXCZ**, running **Android 12**. The version with an Allwinner H713 chip is a different
+machine inside, and this will not run on it.
 
-## Use it
+You don't have to open the projector to find out which one you have. The stick checks for itself.
+If it is the wrong projector, nothing is written to it, and the stick leaves a note saying why in
+`hy300-linux/stickboot-last.log`.
 
-1. Get the image: download `hy300-usb-linux-….img.xz` from [Releases](../../releases), or build it
-   yourself with one command (`./build-all.sh`, see [Build it yourself](#build-it-yourself)).
-2. Write it to a USB stick of 8 GB or more with [balenaEtcher](https://etcher.balena.io) or
-   Raspberry Pi Imager. Everything on the stick is erased.
-3. Switch the projector off, put the stick in its USB socket, switch on, press power as usual.
-4. Android starts and shows **System update**, restarts into its recovery (**Installing system
-   update**), then restarts once more into Linux. About two and a half minutes to the desktop.
-   On the very first run it also saves your projector's own recovery partition onto the stick
-   (about 113 MB), so it can be put back if a write ever goes wrong.
+## What you need
 
-**Back to Android:** pull the stick out (the projector restarts into Android), or switch off and on
-without it.
+- The projector.
+- A USB stick, 8 GB or bigger. Everything on it gets erased.
+- A computer to write the stick with.
+- A small USB hub, a keyboard and a mouse. The projector has only one USB socket and the stick is
+  in it, so the stick, the keyboard and the mouse all go on the hub. (The hub is the one part of
+  this that has not been tested yet. See [What works](#what-works-and-what-doesnt).)
 
-**Keyboard and mouse:** the projector has one USB socket and the stick is in it. Use a small USB
-hub (stick, keyboard and mouse all on the hub) or a Bluetooth keyboard.
+## How to use it
 
-**Wi-Fi:** open a terminal and run `hy300-wifi` (it asks for the network name and password; the
-password stays on the stick). **Remote desktop:** `hy300-vnc-password` sets a VNC password and
-starts the VNC server (see the [security note](#security-note) first).
+1. Download `hy300-usb-linux-*.img.xz` from the [Releases](../../releases) page. You can also
+   [build it yourself](#build-it-yourself).
+2. Write it to the stick with [balenaEtcher](https://etcher.balena.io) or Raspberry Pi Imager.
+3. Switch the projector off, plug the stick in, switch it on and press the power button as you
+   normally would.
+4. Wait. Android starts and says **System update**. The projector restarts and says **Installing
+   system update**, then restarts once more into Linux. It takes about two and a half minutes to
+   reach the desktop.
 
-**Heat:** if the chip reaches 80 °C, Linux switches the lamp off and parks the chip at once. The
-projector then stays dark until you switch it off at the mains and on again. The fan normally keeps
-it well below that.
+The first time, it also copies your projector's own recovery software onto the stick (about
+113 MB). That copy is the backup: it can be put back if a write ever goes wrong.
 
-## What it changes on the projector
+### Getting back to Android
 
-- **The `recovery` partition only.** Each time you boot from the stick, our kernel is written into
-  `recovery` and read back to check it. Android puts its own recovery back every time it starts
-  (its own `install-recovery` service), so nothing stays changed.
-- **The boot message** at the start of `misc` is cleared, as Android's recovery itself does after
-  every update.
-- **Nothing else.** The bootloader, `boot`, `system`, `vendor`, your apps and data are not touched.
+Pull the stick out. The projector restarts into Android by itself. Switching it off and starting it
+without the stick does the same.
+
+### Wi-Fi
+
+Open a terminal and type `hy300-wifi`. It asks for your network's name and password. The password
+is saved on the stick and nowhere else.
+
+### Using it from another computer
+
+`hy300-vnc-password` sets a password and turns on screen sharing (VNC), so you can see and control
+the projector's desktop from another computer on your network. Read the
+[security notes](#security-notes) before you turn it on.
+
+### If it gets too hot
+
+If the chip reaches 80 °C, Linux turns the lamp off and stops. The projector stays dark until you
+switch it off at the wall and on again. The fan normally keeps it well under that.
+
+## What works and what doesn't
+
+Tested and working, on one projector (RK3326S chip, TXCZ board):
+
+- starting Linux from the stick, and getting Android back by pulling it out
+- the desktop on the projector's own picture (1024×600), with graphics acceleration
+- Wi-Fi
+- screen sharing (VNC)
+- the fan, the lamp and the 80 °C limit
+
+Should work, but not tested yet:
+
+- a keyboard and a mouse through a USB hub
+
+Not working yet:
+
+- sound
+- the remote control
+- Bluetooth: the chip is found, but there is no software on the stick to pair anything
+- Wi-Fi at full speed (it uses one of its four data lines for now)
+- the clock, until Wi-Fi connects (the projector has no clock battery)
+
+Under the bonnet it is mainline Linux 6.18, Debian 13 and the Xfce desktop, with the panfrost
+driver for the Mali-G31 graphics chip and a Seekwave SWT6621S for Wi-Fi.
+
+## What it changes on your projector
+
+Very little, and nothing that stays.
+
+- Each time you start from the stick, the Linux kernel is written into the projector's `recovery`
+  partition (the part Android uses to install updates) and read back to check it. Android puts its
+  own recovery back every time Android starts, so the change does not last.
+- The boot message at the start of the `misc` partition is cleared. Android's own recovery does the
+  same after every update.
+- Nothing else is touched: not the bootloader, not Android (`boot`, `system`, `vendor`), not your
+  apps or your files.
+
+## Security notes
+
+**The projector.** Its Android accepts update files signed with a key that has been public for
+years, and it installs them from a USB stick without asking. That is how this project gets in. It
+also means anyone who can plug a stick into your projector can run whatever they like on it. The
+stock Android comes with some apps you may not want, too. Think about both before you put the
+projector on your home network.
+
+**Screen sharing.** Once you have set a password, VNC is open to every device on your network. VNC
+passwords are short (8 characters at most) and the connection is not encrypted, so only use it on a
+network you trust. Remote login (ssh) is off unless you build the image yourself with your own key,
+and it never accepts passwords.
 
 ## How it works
 
-1. The firmware's USB updater (`txcz_ota`) watches for a stick. If the stick has a `txupdate.zip`
-   that verifies against the firmware's update keys, it installs it **without asking**. Those keys
-   are the publicly known Android test keys, so we can sign our own package.
-2. The stock recovery runs our package (`linux/usbinstall/hy300-stickboot.sh`) as root. It checks
-   the board, finds the stick, saves the projector's recovery on first use, writes our kernel into
-   `recovery` and reads it back, clears the boot message, then **disarms itself**
-   (`txupdate-pending.zip`) and restarts once into `recovery` through the chip's boot-mode register.
-   It deliberately does not use `reboot recovery`: Android's init would then write a boot message
-   that makes every later start go to recovery.
-3. The projector's own bootloader starts our kernel from `recovery` with our device tree. Our
-   startup (`linux/initramfs/init`) switches the USB socket to host mode, finds the stick's Linux
-   partition (ext4, label `HY300LINUX`) and starts the desktop.
-4. Once the desktop has run for a minute, Linux re-arms the package on the stick
-   (`txupdate-pending.zip` back to `txupdate.zip`). So if a start ever fails to reach Linux, the
-   projector lands in Android with nothing to run, instead of going round in a loop.
-5. No stick within 90 seconds, or the stick pulled out while Linux runs: our startup restarts the
-   projector, which is Android.
+1. The projector's Android has a USB updater (`txcz_ota`) that watches for a stick. If it finds a
+   `txupdate.zip` signed with a key it trusts, it installs it without asking. The keys it trusts
+   are the publicly known Android test keys, so anyone can sign a package for it.
+2. The projector restarts into its own recovery, which runs the package
+   (`linux/usbinstall/hy300-stickboot.sh`) as root. The package checks the board, finds the stick,
+   saves the projector's recovery the first time, writes the Linux kernel into `recovery`, reads it
+   back and clears the boot message.
+3. The package then renames itself to `txupdate-pending.zip`, so it cannot run twice in a row, and
+   restarts once into `recovery` through the chip's boot-mode register. It does not use Android's
+   `reboot recovery` command. That command leaves a boot message behind that would send every later
+   start to recovery.
+4. The projector's own bootloader starts the Linux kernel from `recovery`, with this project's
+   device tree. The startup script (`linux/initramfs/init`) switches the USB socket to host mode,
+   finds the Linux partition on the stick (ext4, labelled `HY300LINUX`) and starts the desktop.
+5. Once the desktop has been up for a minute, Linux renames the package back to `txupdate.zip`,
+   ready for next time. If a start fails before that, the projector comes up in Android with
+   nothing to run, instead of going round in a loop.
+6. If there is no stick after 90 seconds, or you pull it out while Linux is running, the projector
+   restarts, and that means Android.
 
-If the package refuses anything (wrong board, damaged file, unexpected recovery contents), it
-renames itself `txupdate-stopped-…zip` and writes the reason to `hy300-linux/stickboot-last.log`.
-
-## Security note
-
-This firmware accepts update packages signed with publicly known test keys, and installs them from
-a USB stick without asking. That is what makes this project possible, and it also means anyone
-who can plug a stick into your projector can run their own code on it as root. The stock firmware
-also ships with apps you may not want. Keep that in mind before you put the projector on your home
-network.
-
-On the Linux side: the VNC server (x11vnc, port 5900) listens on every network interface once you
-have set a password, VNC passwords are at most 8 characters, and the session is not encrypted.
-Use it only on a network you trust. ssh is off unless you build the image with your own key
-(`AUTHKEY`, below); password logins are disabled.
-
-## Status
-
-Works, on one RK3326S TXCZ projector:
-
-- the boot route above, and stick out = Android
-- the Xfce desktop on the projector's panel (1024×600 LVDS), GPU acceleration (panfrost, Mali-G31)
-- Wi-Fi (Seekwave SWT6621S, one data line for now) and Bluetooth
-- USB host mode (stick, hub, keyboard, mouse), VNC, fan and lamp control, an 80 °C safety limit
-
-Not yet:
-
-- the infrared remote as an input device
-- full-speed Wi-Fi (four data lines)
-- audio has not been tested
-- the projector's clock is not set until Wi-Fi is up (no battery-backed clock)
+If the package refuses anything (the wrong board, a damaged file, something unexpected in
+`recovery`), it renames itself to `txupdate-stopped-<date>.zip` and writes the reason to
+`hy300-linux/stickboot-last.log` on the stick.
 
 ## Build it yourself
 
-One command, from a clean checkout to the stick image:
+One command builds the stick image from a clean checkout:
 
 ```sh
-./build-all.sh          # -> out/hy300-usb-linux.img.xz, out/SHA256SUMS, out/BUILD-INFO.txt
+./build-all.sh
 ```
 
-You need Docker (a Linux machine, x86-64 or arm64, or a Mac with a Docker engine), `curl` and about
-20 GB of free disk. Everything else runs inside a pinned build container. On an x86-64 Linux host the
-arm64 root filesystem is built under emulation: install `qemu-user-static` first (the script checks).
-The first run takes an hour or more.
+It writes `out/hy300-usb-linux.img.xz`, with `out/SHA256SUMS` and `out/BUILD-INFO.txt` beside it.
 
-What it does, in order (`STEPS="kernel wifi rootfs package image"` runs a subset):
+You need Docker, `curl` and about 20 GB of free disk. It runs on Linux (x86-64 or arm64) and on a
+Mac with a Docker engine. On an x86-64 Linux machine, install `qemu-user-static` first, because the
+arm64 system is built under emulation there. The script checks for it. The first build takes an
+hour or more.
 
-1. **kernel**: Linux 6.18.65 plus the small patches in `linux/patches/`, and the device trees. The
-   kernel tarball's signature is checked against the pinned stable-kernel key.
-2. **wifi**: the Seekwave SWT6621S Wi-Fi/Bluetooth driver and its firmware, from a pinned commit of
-   [retro98boy/swt6621s](https://github.com/retro98boy/swt6621s) checked by sha256.
-3. **rootfs**: Debian 13 with Xfce (arm64), with the settings and tools in `linux/rootfs/overlay/`.
-4. **package**: the `recovery` image (our kernel and the TXCZ device tree as an Android boot image),
-   then the signed `txupdate.zip`. The signing key is downloaded and checked (see [Signing](#signing)).
-5. **image**: one MBR disk image: a 1 GiB FAT32 partition with the package, then the Linux root
-   (ext4, label `HY300LINUX`).
+The steps, in order. `STEPS="kernel wifi rootfs package image"` runs only the ones you name.
 
-Every download is pinned: the Debian base image by digest, zig by sha256, the kernel by signature,
-the driver and the key by sha256. The Debian packages come from deb.debian.org on the day, and
-`out/rootfs/manifest.txt` lists every version that went in. So builds are repeatable, but not
-bit-for-bit identical: timestamps, filesystem IDs and that day's package versions differ.
+| Step | What it builds |
+|---|---|
+| `kernel` | Linux 6.18.65 with the small patches in `linux/patches/`, and the device trees |
+| `wifi` | The Seekwave SWT6621S Wi-Fi and Bluetooth driver and its firmware, from [retro98boy/swt6621s](https://github.com/retro98boy/swt6621s) |
+| `rootfs` | Debian 13 (arm64) with the Xfce desktop, plus the settings and tools in `linux/rootfs/overlay/` |
+| `package` | The image that goes into `recovery` (the kernel and the TXCZ device tree as an Android boot image), and the signed `txupdate.zip` |
+| `image` | The finished stick image: a 1 GiB FAT32 partition holding the package, then the Linux partition (ext4, labelled `HY300LINUX`) |
 
-Options: `AUTHKEY="ssh-ed25519 AAAA…"` puts one ssh public key in for root;
-`HY300_OTA_KEY=… HY300_OTA_CERT=…` uses your own copy of the test key instead of downloading it.
+Everything the build downloads is pinned and checked: the Debian base image by digest, the kernel
+by its signature, and zig, the Wi-Fi driver and the signing key by sha256. The Debian packages are
+whatever deb.debian.org has that day, and `out/rootfs/manifest.txt` lists the versions that went
+in. So two builds do the same thing but are not byte-for-byte identical.
 
-### Desk tests (no projector needed)
+Options:
+
+- `AUTHKEY="ssh-ed25519 AAAA..."` puts one ssh public key in for root.
+- `HY300_OTA_KEY=... HY300_OTA_CERT=...` uses your own copy of the test key instead of downloading
+  it.
+
+### Testing without a projector
 
 ```sh
 # the kernel's startup paths under QEMU (needs qemu-system-aarch64 on the host)
@@ -151,35 +191,42 @@ docker run --rm --network none -v "$PWD/out/stickboot:/pkg:ro" -v "$PWD/linux/us
   -v "$PWD/stock.img:/stock.img:ro" -v "$PWD/old.img:/old.img:ro" hy300-build:arm64 sh /src/test-stickboot.sh
 ```
 
-(`hy300-build:x86` on an x86-64 host.)
+Use `hy300-build:x86` on an x86-64 host.
 
-### Signing
+### The signing key
 
-The firmware trusts the test key from Rockchip's Android SDK (certificate serial
-`92A528C773D7A141`, the one in the projector's `/system/etc/security/otacerts.zip`). Its private
-half has been public for years in Rockchip SDK mirrors under
-`build/make/target/product/security/` (`testkey.pk8`, `testkey.x509.pem`). `build-all.sh` fetches
-it from FriendlyELEC's public mirror at a fixed commit and checks both files by sha256; the
-certificate is byte-identical to the projector's own. The key is not stored in this repository.
+The projector trusts the test key from Rockchip's Android SDK (certificate serial
+`92A528C773D7A141`, the one in the projector's `/system/etc/security/otacerts.zip`). The private
+half of that key has been public for years in mirrors of the Rockchip SDK, under
+`build/make/target/product/security/` (`testkey.pk8`, `testkey.x509.pem`).
 
-## Repository layout
+`build-all.sh` downloads it from FriendlyELEC's public mirror at a fixed commit and checks both
+files by sha256. The certificate is byte-identical to the projector's own. The key is not stored in
+this repository.
 
-| Path | What |
+## What's in the repository
+
+The file names come from the test projectors. "unit3" is the TXCZ board this guide is about.
+"unit2" is a different RK3326 HY300 board (Q2707), which this guide does not cover.
+
+| Path | What it is |
 |---|---|
-| `linux/build.sh`, `linux/build-docker.sh`, `linux/*.fragment` | kernel build (runs in Docker) |
-| `linux/dts/rk3326-hy300-unit3.dts` | device tree for the TXCZ board ("unit 3" in the file names) |
-| `linux/dts/rk3326-hy300-unit2*.dts` | trees for another RK3326 HY300 board (Q2707), not covered by this guide |
-| `linux/patches/` | small kernel patches (RK3326S temperature sensor, display, kexec) |
-| `linux/initramfs/init` | the startup that runs as PID 1: USB, stick, root filesystem, desktop, safety limits |
-| `linux/rootfs/` | builds the Debian root filesystem; `overlay/` holds the desktop settings and tools |
-| `linux/usbinstall/` | the stick package: `hy300-stickboot.sh` (runs in the stock recovery), `reboot-recovery.c`, builders, desk test |
-| `linux/wifi/` | builds the Seekwave Wi-Fi/Bluetooth driver |
-| `scripts/` | Android boot image and OTA zip tools, the stick image builder |
 | `build-all.sh` | the whole build, one command |
+| `linux/build.sh`, `linux/build-docker.sh`, `linux/*.fragment` | the kernel build (runs in Docker) |
+| `linux/dts/rk3326-hy300-unit3.dts` | the device tree for the TXCZ board |
+| `linux/dts/rk3326-hy300-unit2*.dts` | device trees for the Q2707 board |
+| `linux/patches/` | small kernel patches (RK3326S temperature sensor, display, kexec) |
+| `linux/initramfs/init` | the startup script: USB, the stick, the root filesystem, the desktop, the safety limits |
+| `linux/rootfs/` | builds the Debian system; `overlay/` holds the desktop settings and tools |
+| `linux/usbinstall/` | the stick package: `hy300-stickboot.sh` (runs in the stock recovery), `reboot-recovery.c`, the builders and a desk test |
+| `linux/wifi/` | builds the Seekwave Wi-Fi and Bluetooth driver |
+| `scripts/` | tools for Android boot images and update zips, and the stick image builder |
 
 ## Licence
 
-GPL-2.0 (see `LICENSE`). The Seekwave driver is built from its own GPL-2.0 source
-(github.com/retro98boy/swt6621s). Its firmware files are Seekwave's binaries, which that repository
-ships without a licence of their own; the build copies them into the image as they are. The Linux
-kernel, Debian and Xfce keep their own licences.
+GPL-2.0, see `LICENSE`.
+
+The Seekwave driver is built from its own GPL-2.0 source
+([retro98boy/swt6621s](https://github.com/retro98boy/swt6621s)). Its firmware files are Seekwave's
+binaries. That repository ships them without a licence of their own, and the build copies them into
+the image as they are. The Linux kernel, Debian and Xfce keep their own licences.
