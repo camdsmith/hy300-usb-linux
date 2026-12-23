@@ -85,13 +85,20 @@ say "device $DEV, board '$MODEL', serial $SER"
 # device tree says that group runs at 1.8 V. A wrong pin voltage can damage the processor, so
 # check that this projector's own tree says so too: its io-domains entry vccio1-supply must point
 # at a regulator of exactly 1800000 microvolts.
-V18=$(printf '\000\033\167\100' | sha); WANT=$(sha < "$DT/syscon@ff140000/io-domains/vccio1-supply" 2>/dev/null); VCCIO1=""
+NOT18="this projector's own settings do not say its Wi-Fi pins run at 1.8 V: not the board this image is built for"
+IOD="$DT/syscon@ff140000/io-domains"
+V18=$(printf '\000\033\167\100' | sha)
+[ "${#V18}" = 64 ] || die "cannot check this projector's Wi-Fi pin voltage (no sha256sum here?)"
+[ -f "$IOD/vccio1-supply" ] || die "$NOT18"
+IOST=$(tr -d '\000' < "$IOD/status" 2>/dev/null)
+[ -z "$IOST" ] || [ "$IOST" = okay ] || [ "$IOST" = ok ] || die "$NOT18"
+WANT=$(sha < "$IOD/vccio1-supply"); VCCIO1=""
 for n in "$DT"/*/; do
 	[ -f "${n}phandle" ] && [ "$(sha < "${n}phandle")" = "$WANT" ] || continue
 	[ "$(sha < "${n}regulator-max-microvolt" 2>/dev/null)" = "$V18" ] &&
 		[ "$(sha < "${n}regulator-min-microvolt" 2>/dev/null)" = "$V18" ] && VCCIO1=1.8
 done
-[ "$VCCIO1" = 1.8 ] || die "this projector's own settings do not say its Wi-Fi pins run at 1.8 V: not the board this image is built for"
+[ "$VCCIO1" = 1.8 ] || die "$NOT18"
 say "Wi-Fi pins: 1.8 V in this projector's own settings"
 
 # --- 3. partitions and files, all checked before anything is written

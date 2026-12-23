@@ -109,6 +109,10 @@ echo "D4. its own tree says nothing about the Wi-Fi pins' voltage"
 setup D4 stock; rm -rf /tmp/dt/syscon@ff140000; run
 ok "refused, untouched" '[ $RC = 1 ] && grep -q "do not say its Wi-Fi pins run at 1.8 V" $C/out.txt && unchanged && ! restarted'
 
+echo "D5. its own tree has the pin-voltage entry switched off"
+setup D5 stock; printf 'disabled\000' > /tmp/dt/syscon@ff140000/io-domains/status; run
+ok "refused, untouched" '[ $RC = 1 ] && grep -q "do not say its Wi-Fi pins run at 1.8 V" $C/out.txt && unchanged && ! restarted'
+
 echo "E. other firmware (device name)"
 setup E stock; run T_DEV=rk3326_go
 ok "refused, untouched" '[ $RC = 1 ] && grep -q "not the rk3326_sgo firmware" $C/out.txt && unchanged && ! restarted'

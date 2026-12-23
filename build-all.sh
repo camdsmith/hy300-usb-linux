@@ -80,11 +80,15 @@ if has wifi; then
 	VARIANT=desk3 linux/wifi/build-swt6621s.sh "$SWT_TAR"
 	say "2/5 (second part) HDMI input driver"
 	VARIANT=desk3 linux/hdmiin/build.sh
+	# which kernel build these modules belong to: the rootfs step checks it
+	sha "$OUT/linux-desk3/Image" > "$OUT/linux-desk3/modules-built-for"
 fi
 
 if has rootfs; then
 	say "3/5 Debian 13 root filesystem with Xfce (arm64)"
 	[ -d "$OUT/linux-desk3/wifi" ] || die "no Wi-Fi modules in out/linux-desk3/wifi (run the wifi step)"
+	[ "$(cat "$OUT/linux-desk3/modules-built-for" 2>/dev/null)" = "$(sha "$OUT/linux-desk3/Image")" ] ||
+		die "the Wi-Fi and HDMI modules in out/linux-desk3 were built for another kernel build: run the wifi step after the kernel step"
 	if [ "$NATIVE_ARM" = 0 ]; then
 		[ "$(docker run --rm --platform linux/arm64 "$BASE" uname -m 2>/dev/null)" = aarch64 ] ||
 			die "this x86-64 host cannot run arm64 containers: install qemu-user-static (binfmt), then run again"

@@ -9,10 +9,12 @@ if [ ! -e /proc/asound/card0 ]; then
 	echo "$(date) no sound card: sound service not started" >> "$L"
 	exit 0
 fi
-pgrep -x pipewire >/dev/null && exit 0
-echo "$(date) starting the sound service" >> "$L"
-pipewire >> "$L" 2>&1 &
-n=0
-while [ ! -S "$XDG_RUNTIME_DIR/pipewire-0" ] && [ "$n" -lt 50 ]; do sleep 0.1; n=$((n + 1)); done
-wireplumber >> "$L" 2>&1 &
-pipewire-pulse >> "$L" 2>&1 &
+# Start whichever of the three is not running (after a desktop restart some may be left).
+if ! pgrep -x pipewire >/dev/null; then
+	echo "$(date) starting the sound service" >> "$L"
+	pipewire >> "$L" 2>&1 &
+	n=0
+	while [ ! -S "$XDG_RUNTIME_DIR/pipewire-0" ] && [ "$n" -lt 50 ]; do sleep 0.1; n=$((n + 1)); done
+fi
+pgrep -x wireplumber >/dev/null || wireplumber >> "$L" 2>&1 &
+pgrep -x pipewire-pulse >/dev/null || pipewire-pulse >> "$L" 2>&1 &

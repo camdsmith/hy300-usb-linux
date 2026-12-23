@@ -21,6 +21,24 @@
 	model = "HY300 unit 3 (RK3326, TXCZ board) card v1";
 };
 
+/*
+ * Wi-Fi on the card route stays as it was: one data line at 25 MHz. The fast mode in the stick
+ * tree needs the Wi-Fi pins set to 1.8 V by the kernel's pin-voltage driver, and linux/build.sh
+ * keeps that driver out of every kernel but the stick's (desk3). With the pins as the bootloader
+ * leaves them, the fast mode gives CRC errors.
+ */
+&io_domains {
+	/delete-property/ vccio1-supply;
+	status = "disabled";
+};
+
+&sdio {
+	/delete-property/ sd-uhs-sdr104;
+	bus-width = <1>;
+	max-frequency = <25000000>;
+	no-1-8-v;
+};
+
 &sdmmc {
 	bus-width = <4>;
 	cap-sd-highspeed;

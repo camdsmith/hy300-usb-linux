@@ -25,7 +25,7 @@ docker create --name "$NAME" -e KVER="$KVER" -e VARIANT="$VARIANT" -v "$VOL:/bui
 TARFLAGS=()
 tar --version 2>/dev/null | grep -q bsdtar && TARFLAGS=(--no-xattrs --no-mac-metadata --no-acls --no-fflags)
 (cd "$HERE" && COPYFILE_DISABLE=1 tar ${TARFLAGS[@]+"${TARFLAGS[@]}"} -cf - Dockerfile Dockerfile.arm64 build.sh \
-	kernel.fragment mini.fragment mininet.fragment card.fragment stock.fragment desk3.fragment check_dtb.py \
+	kernel.fragment mini.fragment mininet.fragment card.fragment stock.fragment desk3.fragment check_dtb.py check_pinvolt.py \
 	dts its initramfs patches dtb-allowlist*.txt) | docker cp - "$NAME:/src"
 docker start -a "$NAME"
 OUT=$HERE/../out/linux-$VARIANT

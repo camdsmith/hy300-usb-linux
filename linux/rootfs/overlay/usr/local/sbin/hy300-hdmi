@@ -111,9 +111,17 @@ pipeline() {
 	v4l2-ctl -d $V --set-fmt-video="width=$3,height=$4,pixelformat=NV12"
 }
 
-WATCH=""; MPV=""
-# on the way out, however that happens, stop the player and the watcher
-trap '[ -n "$WATCH" ] && kill "$WATCH" 2>/dev/null; [ -n "$MPV" ] && kill "$MPV" 2>/dev/null; rm -f "$FLAG"' EXIT
+WATCH=""; MPV=""; RESULT=0
+# On the way out, however that happens, stop the watcher and the player. A player that is
+# waiting for a frame ignores a polite stop, so it gets a firm one a second later.
+cleanup() {
+	[ -n "$WATCH" ] && kill "$WATCH" 2>/dev/null
+	if [ -n "$MPV" ] && kill "$MPV" 2>/dev/null; then
+		sleep 1; kill -9 "$MPV" 2>/dev/null
+	fi
+	rm -f "$FLAG"
+}
+trap cleanup EXIT
 trap 'exit 130' INT TERM HUP
 waited=0
 while :; do
@@ -121,6 +129,12 @@ while :; do
 	if [ -z "$S" ]; then
 		[ "$waited" = 0 ] && say "Waiting for a picture on the HDMI socket (Ctrl-C to stop)..."
 		waited=1; sleep 2; continue
+	fi
+	# shellcheck disable=SC2086
+	set -- $S
+	if [ "$1" -gt 1920 ] || [ "$2" -gt 1080 ]; then
+		[ "$waited" = big ] || say "The source is sending ${1}x${2}. The projector takes up to 1920x1080: set the source to that or lower."
+		waited=big; sleep 2; continue
 	fi
 	waited=0
 	# shellcheck disable=SC2086
@@ -160,9 +174,10 @@ while :; do
 	MPV=""
 	kill "$WATCH" 2>/dev/null; WATCH=""
 	if [ ! -e "$FLAG" ]; then        # closed by the viewer, or the player failed: done
-		[ "$RC" = 0 ] || say "The player stopped with an error (details in $L)."
+		[ "$RC" = 0 ] || { say "The player stopped with an error (details in $L)."; RESULT=1; }
 		break
 	fi
 	say "The picture changed or stopped."
 	sleep 1                          # let the chip settle on the new picture
 done
+exit $RESULT

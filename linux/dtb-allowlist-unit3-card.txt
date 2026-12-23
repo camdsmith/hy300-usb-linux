@@ -69,7 +69,6 @@
 /syscon@ff010000
 /syscon@ff010000/reboot-mode
 /syscon@ff140000
-/syscon@ff140000/io-domains
 /syscon@ff140000/lvds
 /syscon@ff2c0000
 /syscon@ff2c0000/usb2phy@100

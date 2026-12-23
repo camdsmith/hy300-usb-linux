@@ -5,8 +5,8 @@ which turns HDMI into a camera signal (4-lane MIPI CSI-2) that the processor's c
 receives. Android uses it to show another device's picture. Mainline Linux has no driver for the
 chip, so this folder holds one.
 
-**It works:** `hy300-hdmi` shows another device's picture on the projector. Sound from HDMI and
-4K sources are not done. What was tried is listed below.
+**It works:** `hy300-hdmi` shows another device's picture on the projector, up to 1920x1080.
+Sound from HDMI is not done. What was tried is listed below.
 
 ## Where the code comes from
 
@@ -38,6 +38,7 @@ The BT.1120 variant of the driver (`rk628_bt1120_v4l2.c`) is left out; this boar
   Mainline's `rkisp1` sets up its receiver from that number; Rockchip's driver reported a fixed
   600 MHz, which asks the receiver for a speed this processor does not have
 - a test mode, `test_pattern=1` (or `2`), see below
+- the EDID the chip offers no longer lists 3840x2160 (see "What a source is offered" below)
 - when a capture starts, the driver raises the bus priority of the processor's camera block
   (RK3326 and PX30 only), see "Lost lines at 1920 wide" below
 
@@ -97,13 +98,12 @@ Works:
   - when the laptop changes resolution the chip locks again by itself and the viewer restarts
     the capture at the new size (tried through all four modes in a row)
   - the chip reports the laptop's sound (48 kHz), but nothing is done with it yet
+- a Mac as the source: 1920x1080 at 30 (the Mac's own choice), 121 frames in every 4 seconds,
+  none missed, no data lost
 
 Does not work yet:
 
 - sound from HDMI: the chip's audio output is not wired into a sound card in the device tree
-- 4K sources. The EDID the chip offers lists 3840x2160, which this processor's camera input
-  cannot take. A source that picks its own best mode from that list would send 4K and get no
-  picture. The laptop tried here chose 1920x1080 by itself
 - interlaced sources (1080i) are untried
 
 One thing that cost a day: the first source plugged in was not sending anything. The chip then
@@ -116,6 +116,14 @@ valid, the enable line Android holds high (`HDMI_EN`, GPIO3_A7) is high, the res
 plug-detect lines are the ones the stock device tree names, and the stock Android kernel's own
 copy of this driver (read from its machine code) drives the hot-plug line the same way round and
 starts the receiver with the same register values.
+
+## What a source is offered
+
+Rockchip's EDID for a single camera link listed 3840x2160 at 30 beside 1920x1080. A Linux laptop
+chose 1920x1080 from it; a Mac chose the 4K mode, which one link into this processor cannot
+carry, and the projector showed nothing. The table in `rk628_csi_v4l2.c` (`edid_init_data`) now
+offers 1920x1080 at 50 in that slot and gives 150 MHz as its limit, and the same Mac sends
+1920x1080. If a source sends something larger anyway, `hy300-hdmi` says so and waits.
 
 ## Testing the camera path without an HDMI source
 
