@@ -47,13 +47,17 @@ python3 -I "$TOP/scripts/otazip.py" build "$S/txupdate.zip" --binary "$W/update-
 	--metadata ota-type=BLOCK --metadata post-timestamp=0 --key "$KEY" --cert "$CERT" | tail -1
 python3 -I "$TOP/scripts/otazip.py" verify "$S/txupdate.zip" --cert "$CERT" | tail -1
 cat > "$S/README-STICKBOOT.txt" <<'EOF'
-HY300 (TXCZ board) Linux stick, no laptop needed.
-  Linux:   stick IN, switch on at the mains, press power for Android as usual. When Android has
-           started it finds txupdate.zip here, restarts into its recovery, which puts our Linux in
-           place and restarts once into it. About two minutes to the desktop.
-  Android: stick OUT, then switch on. Android puts its own recovery back by itself.
-If anything is refused, txupdate.zip is renamed txupdate-stopped-*.zip (so it cannot loop) and
-hy300-linux/stickboot-last.log says why.
+Linux for the HY300 projector (the Rockchip RK3326 version, TXCZ board).
+
+To start Linux: put this stick in the projector, switch it on and press power as usual.
+Android starts and says "System update", then the projector restarts twice. It takes about
+two and a half minutes to reach the Linux desktop.
+
+To get Android back: pull the stick out, or switch the projector on without it. Android puts
+its own recovery back by itself.
+
+If the stick decides not to go ahead, it renames txupdate.zip to txupdate-stopped-*.zip, so it
+cannot try again in a loop, and writes the reason to hy300-linux/stickboot-last.log.
 EOF
 (cd "$S" && find . -type f ! -name SHA256SUMS ! -name '.*' | sort | xargs shasum -a 256 > SHA256SUMS)
 cat "$S/SHA256SUMS"
