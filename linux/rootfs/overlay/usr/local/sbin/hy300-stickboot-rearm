@@ -5,24 +5,70 @@
 # nothing to run (no Android -> recovery -> Android loop). This runs from hy300-desktop-start: once a
 # desktop has been up for 60 s, that is the proof, and the package is renamed back to txupdate.zip so
 # the next "stick in, switch on" boots Linux again. Logs to /var/log/hy300/stickboot-rearm.log.
+#
+# If the rename does not go through (the partition can be held mounted read-only by something
+# else), it asks for the partition read-write and tries again, five times over a minute. If the
+# stick is still not armed after that, a note goes on the desktop saying how to do it by hand.
 for i in $(seq 1 180); do pidof Xorg weston >/dev/null && break; sleep 1; done
 pidof Xorg weston >/dev/null || { echo "$(date) no desktop after 180 s: not re-arming"; exit 0; }
 sleep 60
 pidof Xorg weston >/dev/null || { echo "$(date) desktop gone within 60 s: not re-arming"; exit 0; }
 M=/run/hy300-stickfat
+NOTE=${HY300_TEST_NOTE:-/root/Desktop/STICK-NOT-READY.txt}
 mkdir -p "$M"
-for dev in ${HY300_TEST_DEVS:-/dev/sd[a-z][0-9]*}; do
-	[ -b "$dev" ] || [ -n "${HY300_TEST_DEVS:-}" ] || continue
-	mount -t vfat -o rw,noatime "$dev" "$M" 2>/dev/null || continue
+
+# one try on one partition: 0 = armed or nothing to arm, 1 = the rename failed
+arm() {
+	mount -t vfat -o rw,noatime "$1" "$M" 2>/dev/null || return 0
+	rc=0
 	if [ -f "$M/hy300-linux/u3rec.img" ]; then
 		if [ -f "$M/txupdate-pending.zip" ] && [ ! -e "$M/txupdate.zip" ]; then
-			mv "$M/txupdate-pending.zip" "$M/txupdate.zip" && echo "$(date) re-armed on $dev: txupdate.zip"
+			if ! mv "$M/txupdate-pending.zip" "$M/txupdate.zip" 2>/dev/null; then
+				mount -o remount,rw "$M" 2>/dev/null
+				mv "$M/txupdate-pending.zip" "$M/txupdate.zip" 2>/dev/null
+			fi
+			if [ -f "$M/txupdate.zip" ]; then
+				echo "$(date) re-armed on $1: txupdate.zip"
+			else
+				echo "$(date) $1: could not rename txupdate-pending.zip (try $2)"; rc=1
+			fi
 		elif [ -f "$M/txupdate.zip" ]; then
-			echo "$(date) $dev: already armed"
+			echo "$(date) $1: already armed"
 		else
-			echo "$(date) $dev: no txupdate-pending.zip (stopped? see hy300-linux/stickboot-last.log)"
+			echo "$(date) $1: no txupdate-pending.zip (stopped? see hy300-linux/stickboot-last.log)"
 		fi
 	fi
 	sync
 	umount "$M"
+	return $rc
+}
+
+failed=""
+for dev in ${HY300_TEST_DEVS:-/dev/sd[a-z][0-9]*}; do
+	[ -b "$dev" ] || [ -n "${HY300_TEST_DEVS:-}" ] || continue
+	try=1
+	until arm "$dev" "$try"; do
+		try=$((try + 1))
+		[ "$try" -gt 5 ] && { failed="$failed $dev"; break; }
+		sleep 12
+	done
 done
+
+if [ -n "$failed" ]; then
+	mkdir -p "$(dirname "$NOTE")"
+	cat > "$NOTE" <<EON
+The USB stick could not be made ready for the next start.
+
+Linux is running fine now. But the next time you switch the projector on with this
+stick in, Android will start and will not offer the update that starts Linux.
+
+To fix it: plug the stick into a computer, open the small partition (HY300STICK)
+and rename the file  txupdate-pending.zip  to  txupdate.zip .
+Or restart Linux on the projector: it tries again a minute after the desktop is up.
+
+($(date): the rename failed on$failed)
+EON
+	echo "$(date) not re-armed:$failed; note left at $NOTE"
+else
+	rm -f "$NOTE"
+fi

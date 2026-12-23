@@ -235,6 +235,9 @@ CAP_TOKEN=hy300.cap=3600 QEMU_TEST=u3stick linux/qemu-smoke.sh out/linux-desk3/I
 # projector as stock.img and an older recovery image of this project as old.img (neither is in the repo).
 docker run --rm --network none -v "$PWD/out/stickboot:/pkg:ro" -v "$PWD/linux/usbinstall:/src:ro" \
   -v "$PWD/stock.img:/stock.img:ro" -v "$PWD/old.img:/old.img:ro" hy300-build:arm64 sh /src/test-stickboot.sh
+
+# the script that makes the stick ready for the next start, on small stand-in FAT images
+docker run --rm --privileged --network none -v "$PWD/linux:/src:ro" hy300-build:arm64 sh /src/usbinstall/test-rearm.sh
 ```
 
 Use `hy300-build:x86` on an x86-64 host.
