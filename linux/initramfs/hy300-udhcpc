@@ -18,8 +18,11 @@ bound|renew)
 	echo "$ip" > "$W/lan-ip.txt"
 	# a reset from here on starts the same boot again (the network is the way in now). Not when the
 	# projector's own U-Boot started us (USB stick or SD card): there the register means download
-	# mode, and a reset would leave a dark projector instead of Android.
-	grep -qE "hy300.boot=stock|androidboot.storagemedia=|hy300.dtbwrap=1" /proc/cmdline ||
+	# mode, and a reset would leave a dark projector instead of Android. The kernel's command line
+	# is forced, so what U-Boot and the wrapper add is only in the tree's bootargs: look in both,
+	# as init does.
+	{ cat /proc/cmdline; tr '\0' ' ' < /proc/device-tree/chosen/bootargs; } 2>/dev/null |
+		grep -qE "hy300.boot=stock|androidboot.storagemedia=|hy300.dtbwrap=1" ||
 		devmem 0xff010200 32 0x5242C301
 	echo "[udhcpc] $1 $interface $ip router ${router:-none} dns ${dns:-none}" >> "$W/init.log";;
 leasefail|nak)
