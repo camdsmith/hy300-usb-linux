@@ -394,7 +394,7 @@ restore_stock_recovery() {
 	dd if="$sr" of="$rec" bs=1048576 conv=fsync 2>/dev/null; sync
 	echo 3 > /proc/sys/vm/drop_caches
 	back=$(dd if="$rec" bs=1048576 2>/dev/null | head -c "$n" | sha256sum | cut -d' ' -f1)
-	blockdev --setro "$rec"; blockdev --setro "$d"
+	blockdev --setro "$rec"; emmc_disk_ro "$d"
 	if [ "$back" = "$want" ]; then
 		mv "$STICKDIR/hy300-linux/UNINSTALL" "$STICKDIR/hy300-linux/UNINSTALL-done" 2>/dev/null; sync
 		back_to_android "uninstalled: Android's recovery restored and read back ($want)"
@@ -403,6 +403,11 @@ restore_stock_recovery() {
 		return 1
 	fi
 }
+# After a write the whole eMMC goes back to read-only, except when Linux's own root filesystem is
+# on it (installed to the internal storage): read-only on the disk write-protects every partition,
+# that root included.
+EMMC_ROOT=0
+emmc_disk_ro() { [ "$EMMC_ROOT" = 1 ] || blockdev --setro "$1"; }
 bcb_set() {   # $1 = boot-recovery, or empty to clear. Writes the 32-byte command field only.
 	m=$(part_dev misc) || { log "no misc partition on the eMMC: boot message unchanged"; return 1; }
 	d=${m%p*}
@@ -419,7 +424,7 @@ bcb_set() {   # $1 = boot-recovery, or empty to clear. Writes the 32-byte comman
 	blockdev --setrw "$d"; blockdev --setrw "$m"
 	dd if=/run/bcb.bin of="$m" bs=32 count=1 conv=notrunc,fsync 2>/dev/null
 	sync
-	blockdev --setro "$m"; blockdev --setro "$d"
+	blockdev --setro "$m"; emmc_disk_ro "$d"
 	# read it back from the eMMC, not from the cache, and say so if it did not take
 	echo 3 > /proc/sys/vm/drop_caches 2>/dev/null
 	now=$(dd if="$m" bs=32 count=1 2>/dev/null | tr -d '\0')
@@ -446,6 +451,7 @@ R=/mnt/root
 ROOT_OK=0
 DESKTOP=0
 ROOTDEV=""
+INSTALLED=0
 find_rootdev() {
 	for p in /sys/class/block/mmcblk*p*; do
 		[ -e "$p/uevent" ] || continue
@@ -461,9 +467,18 @@ if [ "$STOCK" = 1 ]; then
 	# Give the stick time to enumerate.
 	LABEL=HY300LINUX
 	STICKDIR=/mnt/stick
-	# A boot message left in misc by anyone else (an AOSP `reboot recovery`) is cleared
+	# Installed to the internal storage: an ext4 filesystem labelled HY300INT on the eMMC's userdata
+	# partition (made by hy300-install in the Debian tree). The boot message in misc is then ours
+	# and stays set, so every power-on starts this Linux. A stick, if one is in, is still used
+	# first: that is the way in when the internal system does not start.
+	INT=$(findfs LABEL=HY300INT 2>/dev/null)
+	[ -n "$INT" ] && [ "$INT" = "$(part_dev userdata)" ] && INSTALLED=1
+	if [ "$INSTALLED" = 1 ]; then
+		NOBCB=0
+		log "Linux is installed on the internal storage ($INT): the boot message in misc is kept"
+	# Otherwise a boot message left in misc by anyone else (an AOSP `reboot recovery`) is cleared
 	# first, before anything can hang, so the next power-on is Android whatever happens here.
-	if [ "$NOBCB" = 1 ] && m=$(part_dev misc) && [ -n "$(dd if="$m" bs=32 count=1 2>/dev/null | tr -d '\0')" ]; then
+	elif [ "$NOBCB" = 1 ] && m=$(part_dev misc) && [ -n "$(dd if="$m" bs=32 count=1 2>/dev/null | tr -d '\0')" ]; then
 		bcb_set ""
 	fi
 	# When Linux was put into `recovery` over the USB cable, the projector's one USB socket holds
@@ -477,9 +492,13 @@ if [ "$STOCK" = 1 ]; then
 	# The Q2707 board's SD-card boot (WRAP): the card is always there with its own root, so only look for
 	# the stick briefly, then fall back to the card (below).
 	[ "$WRAP" = 1 ] && [ "$SW" = 90 ] && SW=30
+	# Installed: a stick that is in shows up within seconds; do not hold the start up for longer.
+	[ "$INSTALLED" = 1 ] && [ "$SW" = 90 ] && SW=10
 	grep -q "linux,dummy-virt" /proc/device-tree/compatible 2>/dev/null && SW=15   # QEMU desk test (u3stick)
 	if [ "$WRAP" = 1 ]; then
 		PROMPT='\n  HY300: Linux started from the SD card. Looking for the USB stick (HY300LINUX): %s s left,\n  then the card'"'"'s own Linux.\n'
+	elif [ "$INSTALLED" = 1 ]; then
+		PROMPT='\n  HY300: starting Linux from the internal storage (a USB stick with HY300LINUX is used first: %s s).\n'
 	else
 		PROMPT='\n  HY300: Linux started from the recovery partition.\n  Put the USB stick (hy300-linux/root.ext4) in the USB socket now: %s s left.\n'
 	fi
@@ -512,6 +531,11 @@ if [ "$STOCK" = 1 ]; then
 	done
 	log "USB stick root (label HY300LINUX): ${ROOTDEV:-not found} after ${n}s; block devices: $(ls /sys/class/block | tr '\n' ' ')"
 	[ -f "$STICKDIR/hy300-linux/UNINSTALL" ] && restore_stock_recovery
+	# Installed: no stick -> the root on the internal storage
+	if [ -z "$ROOTDEV" ] && [ "$INSTALLED" = 1 ]; then
+		ROOTDEV=$INT; LABEL=HY300INT; EMMC_ROOT=1
+		log "no USB stick: Linux on the internal storage ($INT, label HY300INT)"
+	fi
 	# WRAP (the Q2707 board's SD card): no stick -> the Debian root on the card's userdata partition
 	if [ -z "$ROOTDEV" ] && [ "$WRAP" = 1 ]; then
 		find_rootdev
@@ -589,7 +613,10 @@ if [ "$QTDESK" = 1 ] || { [ -n "$ROOTDEV" ] && [ "$(dd if="$ROOTDEV" bs=1 skip=1
 		fi
 	else
 		log "Debian root on $ROOTDEV did not mount"
+		EMMC_ROOT=0
 		blockdev --setro "$ROOTDEV"; blockdev --setro "$disk"
+		[ "$INSTALLED" = 1 ] && [ -c /dev/tty1 ] && { printf '\033c\n  HY300: Linux on the internal storage did not start.\n  Put the HY300 USB stick in, then switch off and on at the mains.\n\n'
+			tail -n 20 "$W/init.log"; } > /dev/tty1 2>/dev/null
 	fi
 else
 	log "no Debian root (ext4 labelled $LABEL): no desktop"
@@ -667,7 +694,13 @@ if [ "$ROOT_OK" = 1 ] && [ -e "$R/etc/hy300/desktop" ]; then
 		log "no desktop process 300 s after the start: boot-mode register left as it was ($(devmem 0xff010200 32))"
 		p=$(cat /run/plog 2>/dev/null)
 		[ -n "$p" ] && dmesg > "${p%.log}.dmesg" && sync
-		[ "$STOCK" = 1 ] && back_to_android "no desktop 300 s after the start"
+		# Installed to the internal storage: Android is not a way out by itself (its data area holds
+		# this Linux), so stay up: ssh may still work, and the stick is the way in.
+		if [ "$STOCK" = 1 ] && [ "$INSTALLED" = 1 ]; then
+			log "no desktop 300 s after the start; installed, so staying up (HY300 stick + mains off/on to get in)"
+		elif [ "$STOCK" = 1 ]; then
+			back_to_android "no desktop 300 s after the start"
+		fi
 	) &
 fi
 

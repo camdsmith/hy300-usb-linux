@@ -1,15 +1,101 @@
 #!/bin/sh
-# Back to Android. On the USB-stick setup there is nothing to undo: Android puts its own recovery
-# back at its next start, and the boot message was cleared when the stick's package ran. A restart
-# with the stick still in would only run the stick's package again and come back here, so the way
-# back is to pull the stick out: init restarts the projector as soon as its root filesystem goes.
+# Back to Android.
+#
+# Started from the stick, with nothing installed: there is nothing to undo. Android puts its own
+# recovery back by itself, and the boot message is cleared on the way into Linux. The way back is
+# to pull the stick out: the projector restarts into Android.
+#
+# Installed to the internal storage (hy300-install): this puts Android's own recovery back from
+# the saved copy and tells it to reset Android to factory settings at the next start. The
+# installed Linux, and everything saved in it, is erased by that reset.
+#
+#   hy300-android          asks before it changes anything
+#   hy300-android --yes    does not ask (for scripts)
+set -u
+part() {   # GPT partition name on the internal storage (controller ff390000) -> device node
+	for p in /sys/class/block/mmcblk*p*; do
+		grep -qx "PARTNAME=$1" "$p/uevent" 2>/dev/null || continue
+		case "$(readlink -f "$p/../device")" in *ff390000*) echo "/dev/$(basename "$p")"; return 0;; esac
+	done
+	return 1
+}
+sha() { sha256sum "$1" | cut -d' ' -f1; }
+YES=0; [ "${1:-}" = --yes ] && YES=1
+pause() { [ "$YES" = 1 ] || { printf '\nPress Enter to close this window. '; read -r _; }; }
 root=$(findmnt -n -o SOURCE / 2>/dev/null)
-case "$root" in
-/dev/sd*)
-	echo "Pull the USB stick out: the projector restarts into Android by itself."
-	echo "(A restart with the stick still in comes straight back to Linux.)";;
-*)
-	echo "Switch the projector off, take the stick out and switch it on again: that is Android.";;
-esac
-printf '\nPress Enter to close this window. '
-read -r _
+UD=$(part userdata 2>/dev/null) || UD=""
+installed=0
+[ -n "$UD" ] && [ "$(dd if="$UD" bs=1 skip=1144 count=8 2>/dev/null)" = HY300INT ] && installed=1
+
+if [ "$installed" = 0 ]; then
+	case "$root" in
+	/dev/sd*)
+		echo "Pull the USB stick out: the projector restarts into Android by itself."
+		echo "(A restart with the stick still in comes straight back to Linux.)";;
+	*)
+		echo "Switch the projector off, take the stick out and switch it on again: that is Android.";;
+	esac
+	pause
+	exit 0
+fi
+
+die() { echo "hy300-android: $*" >&2; pause; exit 1; }
+[ "$(id -u)" = 0 ] || die "run it as root"
+MISC=$(part misc) || die "no misc partition found"
+REC=$(part recovery) || die "no recovery partition found"
+DISK=${UD%p*}
+# the saved copy of Android's recovery: kept with the installed system, and on the stick
+SR=""
+for f in /var/lib/hy300/stock-recovery-*.img /mnt/stick/hy300-linux/stock-recovery-*.img /run/hy300-stickfat/hy300-linux/stock-recovery-*.img; do
+	[ -f "$f" ] && [ -f "$f.sha256" ] && { SR=$f; break; }
+done
+if [ -z "$SR" ]; then
+	case "$root" in /dev/sd[a-z][0-9]*)
+		mkdir -p /run/hy300-stickfat
+		mountpoint -q /run/hy300-stickfat || mount -t vfat -o ro "${root%[0-9]*}1" /run/hy300-stickfat 2>/dev/null
+		for f in /run/hy300-stickfat/hy300-linux/stock-recovery-*.img; do [ -f "$f" ] && [ -f "$f.sha256" ] && { SR=$f; break; }; done;;
+	esac
+fi
+[ -n "$SR" ] || die "no saved copy of Android's recovery found (looked in /var/lib/hy300 and on the stick): nothing done"
+want=$(cut -d' ' -f1 "$SR.sha256")
+[ "$(sha "$SR")" = "$want" ] || die "the saved Android recovery fails its checksum: nothing done"
+n=$(wc -c < "$SR")
+[ "$(blockdev --getsize64 "$REC")" = "$n" ] || die "the recovery partition is not the size of the saved copy: nothing done"
+
+echo "Linux is installed on this projector's internal storage. Going back to Android:"
+echo "  - puts Android's own recovery back from the saved copy,"
+echo "  - makes Android reset itself to factory settings at the next start,"
+echo "  - erases this installed Linux and everything saved in it."
+if [ "$YES" != 1 ]; then
+	printf 'Type ANDROID to go ahead: '; read -r a
+	[ "$a" = ANDROID ] || { echo "Not confirmed: nothing done."; pause; exit 1; }
+fi
+
+echo "hy300-android: writing Android's recovery back"
+blockdev --setrw "$DISK"; blockdev --setrw "$REC"
+dd if="$SR" of="$REC" bs=1048576 conv=fsync 2>/dev/null
+sync
+blockdev --setro "$REC"
+echo 3 > /proc/sys/vm/drop_caches
+back=$(dd if="$REC" bs=1048576 2>/dev/null | head -c "$n" | sha256sum | cut -d' ' -f1)
+[ "$back" = "$want" ] || die "the recovery partition does not read back as Android's recovery. Nothing else was changed: Linux still starts. Run this again."
+
+echo "hy300-android: telling Android's recovery to reset the data area"
+head -c 2048 /dev/zero > /run/hy300-bcb.bin
+printf 'boot-recovery' | dd of=/run/hy300-bcb.bin conv=notrunc 2>/dev/null
+printf 'recovery\n--wipe_data\n' | dd of=/run/hy300-bcb.bin bs=1 seek=64 conv=notrunc 2>/dev/null
+blockdev --setrw "$MISC"
+dd if=/run/hy300-bcb.bin of="$MISC" bs=2048 count=1 conv=notrunc,fsync 2>/dev/null
+sync
+blockdev --setro "$MISC"
+echo 3 > /proc/sys/vm/drop_caches
+[ "$(dd if="$MISC" bs=32 count=1 2>/dev/null | tr -d '\0')" = boot-recovery ] || die "the boot message did not take. Android's recovery is back in place; run this again."
+rm -f /run/hy300-bcb.bin
+
+echo "hy300-android: restarting. Android's recovery erases the data area, then Android starts as new."
+echo "If a stick is in, take it out now."
+sync
+sleep 3
+echo s > /proc/sysrq-trigger; sleep 1
+echo u > /proc/sysrq-trigger; sleep 1
+echo b > /proc/sysrq-trigger

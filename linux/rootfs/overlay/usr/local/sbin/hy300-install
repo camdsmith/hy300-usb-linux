@@ -1,0 +1,105 @@
+#!/bin/sh
+# Install this Linux onto the projector's internal storage, so it starts with no stick in.
+#
+#   hy300-install          asks before it changes anything
+#   hy300-install --yes    does not ask (for scripts)
+#
+# What it does: makes a filesystem labelled HY300INT on the internal storage's `userdata` partition
+# (Android's own apps and settings are wiped), copies this running system onto it, and sets the
+# boot message in `misc`, so the projector's bootloader starts the Linux kernel in `recovery` at
+# every power-on. Android itself (boot, system, vendor) and the bootloader are not touched:
+# hy300-android puts Android back. Run it from the stick's Linux. TXCZ board only.
+#
+# A stick that is in at power-on is still used first, so the stick stays the way in if the
+# installed system ever fails to start.
+set -u
+say() { echo "hy300-install: $*"; }
+die() { echo "hy300-install: $*" >&2; cleanup; exit 1; }
+F=/run/hy300-install-fat
+T=/run/hy300-install-target
+cleanup() {
+	mountpoint -q "$T" 2>/dev/null && umount "$T"
+	mountpoint -q "$F" 2>/dev/null && umount "$F"
+	[ -n "${UD:-}" ] && blockdev --setro "$UD" 2>/dev/null
+	[ -n "${MISC:-}" ] && blockdev --setro "$MISC" 2>/dev/null
+	[ -n "${DISK:-}" ] && blockdev --setro "$DISK" 2>/dev/null
+	return 0
+}
+part() {   # GPT partition name on the internal storage (controller ff390000) -> device node
+	for p in /sys/class/block/mmcblk*p*; do
+		grep -qx "PARTNAME=$1" "$p/uevent" 2>/dev/null || continue
+		case "$(readlink -f "$p/../device")" in *ff390000*) echo "/dev/$(basename "$p")"; return 0;; esac
+	done
+	return 1
+}
+sha() { sha256sum "$1" | cut -d' ' -f1; }
+
+[ "$(id -u)" = 0 ] || die "run it as root"
+grep -q "hy300,txcz-unit3" /proc/device-tree/compatible 2>/dev/null || die "this is not the TXCZ board: nothing done"
+ROOT=$(findmnt -n -o SOURCE /)
+case "$ROOT" in /dev/sd[a-z][0-9]*) ;; *) die "run it from the stick's Linux (the system here is on $ROOT): nothing done";; esac
+grep -q HY300INT /proc/1/root/init 2>/dev/null ||
+	die "the Linux kernel that started this session cannot start from the internal storage. Start from the stick once more through Android's update step, then run this again."
+UD=$(part userdata) || die "no userdata partition found"
+MISC=$(part misc) || die "no misc partition found"
+REC=$(part recovery) || die "no recovery partition found"
+DISK=${UD%p*}
+
+# the stick's first partition: the saved copy of Android's recovery, and the kernel image
+mkdir -p "$F" "$T"
+mountpoint -q "$F" || mount -t vfat -o ro "${ROOT%[0-9]*}1" "$F" || die "cannot read the stick's first partition"
+SER=$(tr -d '\0' < /proc/device-tree/serial-number 2>/dev/null)
+SR="$F/hy300-linux/stock-recovery-$SER.img"
+[ -f "$SR" ] && [ -f "$SR.sha256" ] ||
+	die "the stick holds no saved copy of this projector's Android recovery (hy300-linux/stock-recovery-$SER.img). Without it there is no way back to Android: nothing done."
+[ "$(sha "$SR")" = "$(cut -d' ' -f1 "$SR.sha256")" ] || die "the saved Android recovery fails its checksum: nothing done"
+[ -f "$F/hy300-linux/u3rec.img" ] || die "the stick has no hy300-linux/u3rec.img"
+echo 3 > /proc/sys/vm/drop_caches
+n=$(wc -c < "$F/hy300-linux/u3rec.img")
+[ "$(dd if="$REC" bs=1048576 2>/dev/null | head -c "$n" | sha256sum | cut -d' ' -f1)" = "$(sha "$F/hy300-linux/u3rec.img")" ] ||
+	die "the recovery partition does not hold this stick's Linux kernel: nothing done"
+
+need=$(df -k --output=used / | tail -n 1 | tr -d ' ')
+have=$(( $(blockdev --getsize64 "$UD") / 1024 ))
+[ "$have" -gt $(( need + need / 5 + 300000 )) ] ||
+	die "the internal storage's data area ($((have / 1024)) MiB) is too small for this system ($((need / 1024)) MiB used): nothing done"
+
+echo "This installs Linux onto the projector's internal storage ($UD, $((have / 1024)) MiB)."
+echo "  - Android's own apps and settings on this projector are erased."
+echo "  - Android itself and the bootloader are not touched; hy300-android brings Android back."
+echo "  - After this the projector starts Linux with no stick in."
+if [ "${1:-}" != --yes ]; then
+	printf 'Type INSTALL to go ahead: '; read -r a
+	[ "$a" = INSTALL ] || die "not confirmed: nothing done"
+fi
+
+say "making the filesystem"
+blockdev --setrw "$DISK"; blockdev --setrw "$UD"
+mke2fs -q -F -t ext4 -L HY300INT "$UD" || die "could not make the filesystem"
+mount -t ext4 -o rw,noatime "$UD" "$T" || die "the new filesystem does not mount"
+say "copying this system ($((need / 1024)) MiB), a few minutes"
+cp -ax / "$T"/ || die "the copy failed; the internal storage is left without a system, the stick still works"
+mkdir -p "$T/var/lib/hy300"
+cp "$SR" "$SR.sha256" "$T/var/lib/hy300/" || die "could not keep the saved Android recovery with the installed system"
+[ "$(sha "$T/var/lib/hy300/$(basename "$SR")")" = "$(cut -d' ' -f1 "$SR.sha256")" ] || die "the kept copy of Android's recovery does not match"
+mkdir -p "$T/etc/hy300"
+date -u '+installed %Y-%m-%d %H:%M UTC from the stick' > "$T/etc/hy300/installed"
+sync
+umount "$T" || die "could not unmount the new system"
+e2fsck -fn "$UD" > /run/hy300-install-fsck.log 2>&1 || die "the new filesystem does not check clean (see /run/hy300-install-fsck.log)"
+blockdev --setro "$UD"
+
+say "setting the boot message"
+head -c 2048 /dev/zero > /run/hy300-bcb.bin
+printf 'boot-recovery' | dd of=/run/hy300-bcb.bin conv=notrunc 2>/dev/null
+blockdev --setrw "$MISC"
+dd if=/run/hy300-bcb.bin of="$MISC" bs=2048 count=1 conv=notrunc,fsync 2>/dev/null
+sync
+blockdev --setro "$MISC"; blockdev --setro "$DISK"
+echo 3 > /proc/sys/vm/drop_caches
+[ "$(dd if="$MISC" bs=32 count=1 2>/dev/null | tr -d '\0')" = boot-recovery ] || die "the boot message did not take: the projector would start Android, whose data area now holds Linux. Run hy300-install again."
+rm -f /run/hy300-bcb.bin
+umount "$F"
+
+say "done. Switch off at the mains, take the stick out and switch on: Linux starts from the internal storage."
+say "Keep the stick: with it in at power-on the projector starts from the stick instead."
