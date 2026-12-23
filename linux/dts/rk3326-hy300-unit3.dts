@@ -485,3 +485,19 @@
 		};
 	};
 };
+
+/*
+ * The two I2C buses the vendor tree uses on this board: i2c0 (the tilt sensor) and i2c2 (the
+ * RK628 HDMI input chip, at 0x50). No devices are described yet, there are no drivers for them:
+ * the buses are switched on so the chips can be reached with i2c-tools. 100 kHz, as in the vendor
+ * tree. Pins: GPIO0_B0/B1 and GPIO2_B7/C0, used by nothing else here.
+ */
+&i2c0 {
+	clock-frequency = <100000>;
+	status = "okay";
+};
+
+&i2c2 {
+	clock-frequency = <100000>;
+	status = "okay";
+};

@@ -12,6 +12,8 @@
 /display-subsystem
 /external-gmac-clock
 /gpu@ff400000
+/i2c@ff180000
+/i2c@ff1a0000
 /interrupt-controller@ff131000
 /iommu@ff460f00
 /ir-receiver

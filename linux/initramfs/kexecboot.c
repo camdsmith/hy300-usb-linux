@@ -1,8 +1,8 @@
 /*
  * kexecboot: start a second Linux kernel from this one (kexec_file_load), on the two known boards only.
  *
- *   kexecboot IMAGE [DTB]      load the arm64 Image IMAGE and jump to it (no return on success)
- *   kexecboot -n IMAGE [DTB]   load and check only, then unload (nothing is started)
+ *   kexecboot IMAGE [DTB [CMDLINE]]      load the arm64 Image IMAGE and jump to it (no return on success)
+ *   kexecboot -n IMAGE [DTB [CMDLINE]]   load and check only, then unload (nothing is started)
  *
  * The desktop route over USB: the boot ROM loads at most ~7 MiB over USB, too small
  * for the desktop kernel (display + USB network + ext4 + NBD). So the small mininet kernel is
@@ -12,6 +12,10 @@
  * The new kernel gets this kernel's own device tree (kexec_file_load on arm64 copies the boot
  * FDT and refreshes /chosen) and its built-in initramfs and command line (CMDLINE_FORCE), so no
  * initrd and an empty command line are passed. CPUs 1-3 are stopped through PSCI by the kernel.
+ * CMDLINE: becomes /chosen/bootargs of the new kernel's tree (its /proc/cmdline stays the forced
+ * one). init reads the stock profile from there, so "androidboot.storagemedia=emmc" makes a kernel
+ * started this way behave as if the projector's own bootloader had started it: the way to try a
+ * new kernel or tree from RAM on an installed projector before it goes into `recovery`.
  * DTB: a device tree for the new kernel instead, passed in the initrd slot, which the
  * running kernel uses as the base tree (linux/patches/hy300-kexec-dtb.py). Refused unless the
  * running kernel's command line has hy300.kexecdtb=1 (desk3 builds with that patch), so an
@@ -75,12 +79,17 @@ int main(int argc, char **argv)
 {
 	int dry = argc >= 2 && !strcmp(argv[1], "-n");
 	int na = argc - 1 - dry;
-	if (na < 1 || na > 2) {
-		fprintf(stderr, "usage: kexecboot [-n] IMAGE [DTB]\n");
+	if (na < 1 || na > 3) {
+		fprintf(stderr, "usage: kexecboot [-n] IMAGE [DTB [CMDLINE]]\n");
 		return 2;
 	}
 	const char *img = argv[1 + dry];
-	const char *dtb = na == 2 ? argv[2 + dry] : NULL;
+	const char *dtb = na >= 2 ? argv[2 + dry] : NULL;
+	const char *cmd = na == 3 ? argv[3 + dry] : "";
+	if (strlen(cmd) > 1024) {
+		printf("STOP: command line longer than 1024 bytes\n");
+		return 3;
+	}
 	const char *bd = board();
 	if (!bd) {
 		printf("STOP: not a known board's tree (no hy300,txcz-unit3 or hy300,q2707-unit2 in /proc/device-tree/compatible)\n");
@@ -130,7 +139,9 @@ int main(int argc, char **argv)
 		printf("kexecboot: device tree %s, %lld bytes, %s\n", dtb, (long long)ds.st_size, bd);
 	}
 	fflush(stdout);
-	if (syscall(SYS_kexec_file_load, fd, dfd, 1UL, "", dtb ? 0UL : (unsigned long)KEXEC_FILE_NO_INITRAMFS)) {
+	if (cmd[0])
+		printf("kexecboot: command line for the new tree: %s\n", cmd);
+	if (syscall(SYS_kexec_file_load, fd, dfd, (unsigned long)strlen(cmd) + 1, cmd, dtb ? 0UL : (unsigned long)KEXEC_FILE_NO_INITRAMFS)) {
 		perror("kexec_file_load");
 		return 4;
 	}

@@ -9,6 +9,16 @@ L=/var/log/hy300
 mkdir -p "$L" /run/udev /run/sshd /tmp /run/user/0
 chmod 700 /run/user/0
 echo "$(date) hy300-desktop-start" >> "$L/start.log"
+# A kernel started from RAM for a trial (kexecboot in the initramfs, with a new Image or device
+# tree) leaves /etc/hy300/kernel-trial first. If no network is up four minutes into that trial,
+# restart: the bootloader then starts the kernel in recovery again. The marker is used once.
+if [ -f /etc/hy300/kernel-trial ]; then
+	rm -f /etc/hy300/kernel-trial; sync
+	( sleep 240
+	  ip -4 addr show 2>/dev/null | grep -q "inet .* scope global" ||
+		{ echo "$(date) kernel trial: no network after 240 s, restarting" >> "$L/kernel-trial.log"; sync; echo b > /proc/sysrq-trigger; }
+	) &
+fi
 # udevadm refuses to work when it sees a chroot ("Running in chroot, ignoring request"), and then
 # nothing that was plugged in before this point (a keyboard, the remote's receiver) reaches the
 # desktop. This tree is the whole system, so tell it to go ahead.
