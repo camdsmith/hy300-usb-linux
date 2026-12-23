@@ -37,6 +37,8 @@ The BT.1120 variant of the driver (`rk628_bt1120_v4l2.c`) is left out; this boar
   Mainline's `rkisp1` sets up its receiver from that number; Rockchip's driver reported a fixed
   600 MHz, which asks the receiver for a speed this processor does not have
 - a test mode, `test_pattern=1` (or `2`), see below
+- when a capture starts, the driver raises the bus priority of the processor's camera block
+  (RK3326 and PX30 only), see "Lost lines at 1920 wide" below
 
 ## Build
 
@@ -64,9 +66,12 @@ Works:
   hot-plug output toggles a line on the board
 - **the whole path after the HDMI receiver**, tested with the chip's own colour bars (the test
   mode below): chip, 4-lane camera link, the processor's receiver and `rkisp1`, out of
-  `/dev/video0`. At 1280x720 it captures 59.9 frames a second, the bars sit on exact lines and
-  five frames in a row were byte-for-byte the same, so the link carries the data without errors
-- showing that capture full-screen on the projector with `mpv`
+  `/dev/video0`. With the projector's display running:
+  - 1920x1080 at 60 frames a second: 1,204 frames with no data lost, and 20 saved frames all
+    correct line for line
+  - 1280x720 at 60: 604 frames, none lost
+  - 1920x1080 at 30 and at 50, and 640x480 at 60: 300 frames each, none lost
+- showing that capture full-screen on the projector with `mpv` (tried at 1280x720)
 
 Does not work yet:
 
@@ -80,7 +85,6 @@ Does not work yet:
   laptop), or the same source on a monitor first.
 - so a real HDMI picture has never been captured. The colour bars prove the path behind the
   receiver, not the receiver
-- 1920x1080 through the camera path is untried
 - sound from HDMI is not attempted
 
 ## Testing the camera path without an HDMI source
@@ -88,7 +92,9 @@ Does not work yet:
 Load the module with `test_pattern=1` and it stops looking at the HDMI socket. It acts as if a
 source had locked and, when a capture starts, sends the chip's built-in colour bars
 (`test_pattern=2` turns the bars the other way). `test_mode` picks the size: `0` 1280x720 at 60
-(the default), `1` 1920x1080 at 60, `2` 640x480 at 60.
+(the default), `1` 1920x1080 at 60, `2` 640x480 at 60, `3` 1920x1080 at 30, `4` 1920x1080 at 50.
+It can be changed while the module is loaded, as long as no capture is running:
+`echo 1 > /sys/module/rk628_hdmiin/parameters/test_mode`.
 
 ```sh
 insmod rk628-hdmiin.ko test_pattern=1
@@ -119,6 +125,32 @@ mpv --fs --profile=low-latency --untimed --demuxer-lavf-format=video4linux2 \
 
 The same commands, with the real size in place of 1280x720, are what a real HDMI picture will
 need once the receiver locks.
+
+`rkisp1` counts its own faults in `/sys/kernel/debug/ff4a0000.isp/` (`data_loss`,
+`inform_size_error`, `mipi_error`). They should not move while a capture runs, apart from one or
+two `mipi_error` at each start and stop.
+
+## Lost lines at 1920 wide
+
+The first 1920x1080 captures had a fault that 1280x720 did not: in about half the frames one
+line went missing partway down, and everything below it moved up a line. `rkisp1`'s `data_loss`
+counter climbed by 25 to 160 in 300 frames. It happened at 30, 50 and 60 frames a second alike,
+and about once per frame of the projector's own display.
+
+The cause is not the chip or the link. With the projector's display output switched off
+(`xrandr --output LVDS-1 --off`) the same captures were perfect. The display controller and the
+camera block share the memory bus, and the boot loader gives the display controller the highest
+priority (3) and leaves the camera block at the lowest (0). At 1920 wide the camera block then
+cannot always get its data out in time.
+
+Setting priority 3 on the camera block's four bus channels (the registers at 0xff548008,
+0xff548088, 0xff548108 and 0xff548188) cures it; priorities 1 and 2 do not, and neither does
+raising the write channel alone or running the camera block's clock at 600 MHz in place of
+400 MHz. The driver now sets them when a capture starts. Nobody has checked yet whether the
+display pays for it with glitches of its own.
+
+This is not special to HDMI input: any camera on mainline's `rkisp1` on an RK3326 or PX30, with
+a display running, is likely to see the same.
 
 Three traps found on the way:
 

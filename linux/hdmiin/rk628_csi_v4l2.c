@@ -13,6 +13,7 @@
 #include <linux/gpio/consumer.h>
 #include <linux/i2c.h>
 #include <linux/interrupt.h>
+#include <linux/io.h>
 #include <linux/irq.h>
 #include <linux/kernel.h>
 #include <linux/math64.h>
@@ -61,9 +62,8 @@ static int test_pattern;
 module_param(test_pattern, int, 0444);
 MODULE_PARM_DESC(test_pattern, "1 or 2: with no HDMI source, send the chip's own colour bars (across or down) to test the CSI link");
 
+/* test_mode is a module parameter too; it is declared after the code that applies it */
 static int test_mode;
-module_param(test_mode, int, 0444);
-MODULE_PARM_DESC(test_mode, "timings for test_pattern: 0 = 1280x720p60, 1 = 1920x1080p60, 2 = 640x480p60");
 
 #define DRIVER_VERSION			KERNEL_VERSION(0, 0x1, 0x0)
 #define RK628_CSI_NAME			"rk628-csi"
@@ -622,6 +622,8 @@ static void rk628_csi_test_pattern_setup(struct v4l2_subdev *sd)
 		V4L2_DV_BT_CEA_1280X720P60,
 		V4L2_DV_BT_CEA_1920X1080P60,
 		V4L2_DV_BT_CEA_640X480P59_94,
+		V4L2_DV_BT_CEA_1920X1080P30,
+		V4L2_DV_BT_CEA_1920X1080P50,
 	};
 	struct rk628_csi *csi = to_csi(sd);
 	const struct v4l2_dv_timings *t;
@@ -643,6 +645,30 @@ static void rk628_csi_test_pattern_setup(struct v4l2_subdev *sd)
 	v4l2_print_dv_timings(sd->name, "test pattern, no HDMI source used: ", t, false);
 }
 
+/* the one chip in test mode, so that test_mode can be changed while loaded */
+static struct rk628_csi *test_csi;
+
+static int test_mode_set(const char *val, const struct kernel_param *kp)
+{
+	int ret = param_set_int(val, kp);
+
+	if (!ret && test_pattern && test_csi) {
+		mutex_lock(&test_csi->confctl_mutex);
+		test_csi->nosignal = true;
+		rk628_csi_test_pattern_setup(&test_csi->sd);
+		mutex_unlock(&test_csi->confctl_mutex);
+	}
+
+	return ret;
+}
+
+static const struct kernel_param_ops test_mode_ops = {
+	.set = test_mode_set,
+	.get = param_get_int,
+};
+module_param_cb(test_mode, &test_mode_ops, &test_mode, 0644);
+MODULE_PARM_DESC(test_mode, "timings for test_pattern: 0 = 1280x720p60, 1 = 1920x1080p60, 2 = 640x480p60, 3 = 1920x1080p30, 4 = 1920x1080p50; change it only while no capture is running");
+
 static void rk628_csi_delayed_work_enable_hotplug(struct work_struct *work)
 {
 	struct delayed_work *dwork = to_delayed_work(work);
@@ -653,6 +679,7 @@ static void rk628_csi_delayed_work_enable_hotplug(struct work_struct *work)
 
 	mutex_lock(&csi->confctl_mutex);
 	if (test_pattern) {
+		test_csi = csi;
 		rk628_csi_test_pattern_setup(sd);
 		mutex_unlock(&csi->confctl_mutex);
 		return;
@@ -1031,12 +1058,49 @@ static void rk628_csi_disable_stream(struct v4l2_subdev *sd)
 	csi->is_streaming = false;
 }
 
+/*
+ * RK3326 / PX30: the boot loader gives the display controller the highest bus
+ * priority (3) and leaves the camera block (the ISP that receives our stream)
+ * at the lowest (0). With the display running, the ISP then loses about one
+ * line per display frame at 1920 pixels wide: its "data loss" counter climbs
+ * and the picture below the lost line moves up by one. Priority 3 on the ISP's
+ * four bus channels cures it; 1 and 2 do not.
+ *
+ * The registers sit in the camera power domain. The receiver has switched that
+ * on by the time it starts our stream, and the kernel saves and restores them
+ * when the domain is switched off and on later.
+ */
+static void rk628_csi_rk3326_isp_bus_priority(struct v4l2_subdev *sd)
+{
+	static const phys_addr_t qos[] = {
+		0xff548000, 0xff548080, 0xff548100, 0xff548180,
+	};
+	void __iomem *base;
+	unsigned int i;
+
+	if (!of_machine_is_compatible("rockchip,rk3326") &&
+	    !of_machine_is_compatible("rockchip,px30"))
+		return;
+
+	for (i = 0; i < ARRAY_SIZE(qos); i++) {
+		base = ioremap(qos[i], 0x20);
+		if (!base)
+			continue;
+		if ((readl(base + 0x08) & 0x303) != 0x303) {
+			writel(0x303, base + 0x08);
+			v4l2_dbg(1, debug, sd, "camera block bus priority set (%pa)\n", &qos[i]);
+		}
+		iounmap(base);
+	}
+}
+
 static void enable_stream(struct v4l2_subdev *sd, bool en)
 {
 	struct rk628_csi *csi = to_csi(sd);
 
 	v4l2_dbg(1, debug, sd, "%s: %sable\n", __func__, en ? "en" : "dis");
 	if (en) {
+		rk628_csi_rk3326_isp_bus_priority(sd);
 		if (!tx_5v_power_present(sd) || csi->nosignal) {
 			v4l2_err(sd, "%s: hdmi no signal or unplug!\n", __func__);
 			return;
@@ -3985,6 +4049,8 @@ static int rk628_csi_remove(struct i2c_client *client)
 	struct v4l2_subdev *sd = i2c_get_clientdata(client);
 	struct rk628_csi *csi = to_csi(sd);
 
+	if (test_csi == csi)
+		test_csi = NULL;
 	if (csi->hdmirx_irq)
 		disable_irq(csi->hdmirx_irq);
 	if (csi->plugin_irq)
