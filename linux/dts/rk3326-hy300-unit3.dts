@@ -487,6 +487,16 @@
 &i2c0 {
 	clock-frequency = <100000>;
 	status = "okay";
+
+	/*
+	 * Tilt sensor: a Sensortek STK8327 (chip id 0x23, the vendor tree's stk8327_acc@0f).
+	 * Mainline does not know it by name; the STK8BA50 driver reads the same registers
+	 * (X, Y and Z at 0x02 to 0x07, range at 0x0f).
+	 */
+	accelerometer@f {
+		compatible = "sensortek,stk8ba50";
+		reg = <0x0f>;
+	};
 };
 
 &i2c2 {

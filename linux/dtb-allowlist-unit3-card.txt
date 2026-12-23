@@ -16,6 +16,7 @@
 /external-gmac-clock
 /gpu@ff400000
 /i2c@ff180000
+/i2c@ff180000/accelerometer@f
 /i2c@ff1a0000
 /i2c@ff1a0000/hdmi-bridge@50
 /i2s@ff070000

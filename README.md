@@ -111,6 +111,9 @@ Should work, but not tested yet:
   not been tried, and there is no desktop tool for it yet
 - a keyboard and a mouse through a USB hub (a wireless keyboard and mouse receiver plugged
   straight into the socket works, on a projector with Linux installed)
+- turning the picture over for a ceiling mount: the tilt sensor reads correctly with the
+  projector the right way up (`hy300-tilt` in a terminal), and `hy300-tilt watch` turns the
+  picture over when it reads upside down, but no projector has been turned over to try it
 
 Not working yet:
 
@@ -260,7 +263,7 @@ The file names come from the test projectors. "unit3" is the TXCZ board this gui
 | `linux/dts/rk3326-hy300-unit2*.dts` | device trees for the Q2707 board |
 | `linux/patches/` | small kernel patches (RK3326S temperature sensor, display, kexec) |
 | `linux/initramfs/init` | the startup script: USB, the stick, the root filesystem, the desktop, the safety limits |
-| `linux/rootfs/` | builds the Debian system; `overlay/` holds the desktop settings and tools (`hy300-wifi`, `hy300-install`, `hy300-android`, the remote's key map) |
+| `linux/rootfs/` | builds the Debian system; `overlay/` holds the desktop settings and tools (`hy300-wifi`, `hy300-install`, `hy300-android`, `hy300-hdmi`, `hy300-tilt`, the remote's key map) |
 | `linux/usbinstall/` | the stick package: `hy300-stickboot.sh` (runs in the stock recovery), `reboot-recovery.c`, the builders and a desk test |
 | `linux/wifi/` | builds the Seekwave Wi-Fi and Bluetooth driver |
 | `linux/hdmiin/` | the HDMI input chip's driver (RK628F), work in progress: see its README |

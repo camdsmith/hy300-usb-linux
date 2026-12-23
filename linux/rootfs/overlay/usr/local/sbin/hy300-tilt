@@ -1,0 +1,73 @@
+#!/bin/sh
+# The projector's tilt sensor.
+#
+#   hy300-tilt          say how the projector is sitting: the right way up or upside
+#                       down, and what the sensor reads
+#   hy300-tilt watch    keep watching, and turn the picture over when the projector is
+#                       turned upside down (a ceiling mount). Not started by itself.
+#
+# On the TXCZ board the sensor reads about -1 g on its Y axis when the projector stands the
+# normal way, and about +1 g upside down. Tilting the lens up or down moves the reading
+# between Y and Z. The upside-down side of this has not been tried on a projector yet.
+set -u
+D=""
+for d in /sys/bus/iio/devices/iio:device*; do
+	[ "$(cat "$d/name" 2>/dev/null)" = stk8ba50 ] && D=$d && break
+done
+[ -n "$D" ] || { echo "No tilt sensor found. This kernel may not have its driver."; exit 1; }
+
+# "Y Z" in g: the average of 8 readings, because the fan shakes the sensor a little
+sample() {
+	n=0
+	while [ "$n" -lt 8 ]; do
+		echo "$(cat "$D/in_accel_y_raw") $(cat "$D/in_accel_z_raw")"
+		n=$((n + 1)); sleep 0.05
+	done | awk -v s="$(cat "$D/in_accel_scale")" '
+		{ y += $1; z += $2 }
+		END { printf "%.2f %.2f\n", y * s / NR / 9.80665, z * s / NR / 9.80665 }'
+}
+
+# "normal", "inverted", or nothing while the lens points nearly straight up or down
+way() {
+	awk -v y="$1" 'BEGIN { if (y < -0.35) print "normal"; else if (y > 0.35) print "inverted" }'
+}
+
+case "${1:-}" in
+"")
+	# shellcheck disable=SC2046
+	set -- $(sample)
+	case "$(way "$1")" in
+	normal)   echo "The right way up.";;
+	inverted) echo "Upside down.";;
+	*)        echo "On its end: the lens points nearly straight up or down.";;
+	esac
+	awk -v y="$1" -v z="$2" 'BEGIN {
+		a = atan2(z, -y) * 57.29578
+		printf "Sensor: Y %+.2f g, Z %+.2f g, %.0f degrees from upright.\n", y, z, (a < 0) ? -a : a }'
+	;;
+watch)
+	export DISPLAY="${DISPLAY:-:0}"
+	OUT=$(xrandr 2>/dev/null | awk '/ connected/ { print $1; exit }')
+	[ -n "$OUT" ] || { echo "No display found (is the desktop running?)."; exit 1; }
+	cur=""; seen=""; count=0
+	while :; do
+		# shellcheck disable=SC2046
+		set -- $(sample)
+		w=$(way "$1")
+		# the picture is turned only after three readings in a row say the same
+		if [ -n "$w" ] && [ "$w" != "$cur" ]; then
+			if [ "$w" = "$seen" ]; then count=$((count + 1)); else seen=$w; count=1; fi
+			if [ "$count" -ge 3 ]; then
+				xrandr --output "$OUT" --rotate "$w" && cur=$w &&
+					echo "$(date) picture: $w (Y $1 g)"
+				seen=""; count=0
+			fi
+		else
+			seen=""; count=0
+		fi
+		sleep 1
+	done
+	;;
+*)
+	sed -n '2,8p' "$0" | cut -c3-; exit 2;;
+esac
