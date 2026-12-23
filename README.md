@@ -103,6 +103,9 @@ Tested and working, on one projector (RK3326S chip, TXCZ board):
 
 Should work, but not tested yet:
 
+- sound from the built-in speaker: the sound card plays a test tone and the signals to the
+  amplifier are right, but nobody has listened to it yet, and desktop programs have no sound
+  service to play through
 - Bluetooth: the radio scans and finds nearby devices (`bluetoothctl` in a terminal); pairing has
   not been tried, and there is no desktop tool for it yet
 - a keyboard and a mouse through a USB hub (a wireless keyboard and mouse receiver plugged
@@ -110,7 +113,6 @@ Should work, but not tested yet:
 
 Not working yet:
 
-- sound
 - the HDMI input (a driver is being ported, see `linux/hdmiin/`)
 - the remote's power button and three of its other buttons
 - Wi-Fi at full speed (it uses one of its four data lines for now)

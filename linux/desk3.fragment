@@ -33,6 +33,17 @@ enable V4L2_FWNODE
 enable VIDEO_ROCKCHIP_ISP1
 enable PHY_ROCKCHIP_INNO_CSIDPHY
 enable HDMI
+# Sound: I2S1 to the board's DAC (it has no control bus; the vendor tree calls it a dummy codec),
+# played through the DMA controller. The amplifier is switched by SPK_CRL, which the tree holds on.
+enable ARM_AMBA
+enable DMADEVICES
+enable PL330_DMA
+enable SOUND
+enable SND
+enable SND_SOC
+enable SND_SOC_ROCKCHIP_I2S
+enable SND_SIMPLE_CARD
+enable SND_SOC_ES7134
 # The same kernel also goes into the TXCZ board's `recovery` partition (the USB-stick route):
 # the vendor U-Boot puts it at 0x00280000 whatever the header says, so it must relocate
 # itself. init tells the two starts apart by U-Boot's androidboot.storagemedia= in /chosen/bootargs

@@ -242,14 +242,6 @@
 	status = "disabled";
 };
 
-&isp_mmu {
-	status = "disabled";
-};
-
-&dmac {
-	status = "disabled";
-};
-
 &otp {
 	status = "disabled";
 };
@@ -543,4 +535,42 @@
 			};
 		};
 	};
+};
+
+/*
+ * Sound, as the vendor tree has it: I2S1 (clock GPIO2_C2, frame GPIO2_C1, data out GPIO2_C4,
+ * master clock out GPIO2_C3 at 256 x the sample rate) into a DAC with no control bus, then the
+ * speaker amplifier, which SPK_CRL (GPIO0_C1, held on above) switches. The es7134 driver is the
+ * mainline driver for a DAC of that kind.
+ */
+/ {
+	speaker_dac: audio-dac {
+		compatible = "everest,es7134";
+		#sound-dai-cells = <0>;
+	};
+
+	sound {
+		compatible = "simple-audio-card";
+		simple-audio-card,name = "HY300";
+		simple-audio-card,format = "i2s";
+		simple-audio-card,mclk-fs = <256>;
+
+		simple-audio-card,cpu {
+			sound-dai = <&i2s1_2ch>;
+		};
+
+		simple-audio-card,codec {
+			sound-dai = <&speaker_dac>;
+			clocks = <&cru SCLK_I2S1_OUT>;
+		};
+	};
+};
+
+&dmac {
+	status = "okay";
+};
+
+&i2s1_2ch {
+	pinctrl-0 = <&i2s1_2ch_sclk &i2s1_2ch_lrck &i2s1_2ch_sdo &i2s1_2ch_mclk>;
+	status = "okay";
 };

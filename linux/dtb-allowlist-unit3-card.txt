@@ -2,6 +2,7 @@
 # Device-tree nodes the TXCZ tree (rk3326-hy300-unit3.dts) may enable: v12's set without the SD slot, the Wi-Fi SDIO bus, its power sequence and switch; plus the IR receiver and the front LEDs.
 /
 /arm-pmu
+/audio-dac
 /clock-controller@ff2b0000
 /clock-controller@ff2bc000
 /cpus/cpu@0
@@ -11,11 +12,13 @@
 /cpus/idle-states/cluster-sleep
 /cpus/idle-states/cpu-sleep
 /display-subsystem
+/dma-controller@ff240000
 /external-gmac-clock
 /gpu@ff400000
 /i2c@ff180000
 /i2c@ff1a0000
 /i2c@ff1a0000/hdmi-bridge@50
+/i2s@ff070000
 /interrupt-controller@ff131000
 /iommu@ff460f00
 /iommu@ff4a8000
@@ -61,6 +64,7 @@
 /qos@ff558080
 /sdio-pwrseq
 /serial@ff160000
+/sound
 /syscon@ff010000
 /syscon@ff010000/reboot-mode
 /syscon@ff140000
