@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
-"""HY300 unit 3 (TXCZ board): never drop the LVDS panel's enable line once it is up.
+"""HY300 TXCZ board: never drop the LVDS panel's enable line once it is up.
 
     python3 -I hy300-txcz-panel-keep-on.py /path/to/linux-6.18.x       exit 0 = patched (or already)
 
-27 Nov 13:05: Weston's first modeset made unit 3's picture dull again (lamp on, panel dark); a
-second run of /bin/u3lcd (the panel controller's 26 command blocks) brought it back. panel-lvds
-drops enable-gpios (GPIO3_C7) in unprepare at every modeset; on unit 3 that line powers the panel
-controller, whose settings are sent once after boot, as unit 3's own Android kernel does (it never
+Weston's first modeset makes the picture go dark again (lamp on, panel dark); a
+second run of /bin/u3lcd (the panel controller's 26 command blocks) brings it back. panel-lvds
+drops enable-gpios (GPIO3_C7) in unprepare at every modeset; on this board that line powers the panel
+controller, whose settings are sent once after boot, as the board's own Android kernel does (it never
 lowers the line again either). So for compatible "hy300,txcz-lvds-1024x600" only, unprepare leaves
 the line high. Every other panel is untouched. Every edit must find its anchor exactly once.
 """

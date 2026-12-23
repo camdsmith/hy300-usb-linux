@@ -1,19 +1,19 @@
 #!/usr/bin/env bash
 # Build the HY300 Debian root filesystem (arm64, trixie) and pack it as an ext4 image, gzipped.
-# Runs INSIDE the build container (privileged: debootstrap mounts /proc in the tree).
+# Runs inside the build container (privileged: debootstrap mounts /proc in the tree).
 #   /src = linux/rootfs (read-only), /out = output dir. AUTHKEY = one ssh public key line (optional for the stick).
 #
-# Two variants, the same steps (VARIANT=card is the default and is what this script always did):
+# Two variants, the same steps (VARIANT=card is the default):
 #   VARIANT=card   the SD card's userdata partition, written to the card:
 #                  label hy300root, /out/hy300root.ext4 + .ext4.gz (gzip -1) + SHA256SUMS; the
 #                  package list below; the Seekwave Wi-Fi modules if mounted at /wifi; content +
 #                  40% + 256 MiB.
-#   VARIANT=stick  Linux's root on a USB stick (unit 3; build-rootfs-stick.sh sets this): label
+#   VARIANT=stick  Linux's root on a USB stick (the TXCZ board; build-rootfs-stick.sh sets this): label
 #                  HY300LINUX, /out/root.ext4 + root.ext4.gz (gzip -n) + SHA256SUMS + manifest.txt
 #                  (dpkg -l, sizes). root.ext4 goes into the stick image's second partition
-#                  (scripts/make-stick-image.sh). EXACTLY the packages
-#                  unit 2 has installed manually (packages-unit2-manual.txt, `apt-mark showmanual` on
-#                  unit 2), without recommends; the Seekwave Wi-Fi modules and firmware if
+#                  (scripts/make-stick-image.sh). Exactly the packages
+#                  in packages-unit2-manual.txt (`apt-mark showmanual` on the working Q2707
+#                  desktop), without recommends; the Seekwave Wi-Fi modules and firmware if
 #                  mounted at /wifi; content + ~1 GiB free, but at most 3.8 GiB in all (so the
 #                  image fits an 8 GB stick with room to spare): if the content needs more, the free margin shrinks (256 MiB at
 #                  least), never the packages. AUTHKEY optional. It fails if the tree holds ssh host
@@ -36,7 +36,7 @@ esac
 apt-get -qq update && apt-get -qq install -y debootstrap e2fsprogs >/dev/null
 R=/work/rootfs
 rm -rf "$R"; mkdir -p "$R"
-# Two steps (25 Nov): debootstrap --include of weston failed configuring dconf-service (pulled
+# Two steps: debootstrap --include of weston fails configuring dconf-service (pulled
 # in by recommends). So a bare base first, then apt inside it without recommends.
 trap 'cp "$R"/debootstrap/debootstrap.log /out/debootstrap.log 2>/dev/null || true' ERR
 debootstrap --variant=minbase trixie "$R" http://deb.debian.org/debian

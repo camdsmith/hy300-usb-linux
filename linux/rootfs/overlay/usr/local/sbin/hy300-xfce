@@ -7,7 +7,7 @@ export HOME=/root XDG_RUNTIME_DIR=/run/user/0
 L=/var/log/hy300
 # Two DRM devices: panfrost (render only) and the Rockchip display (the panel). Point X at the
 # one with the LVDS connector.
-# 26 Nov: X now starts seconds into the boot. Wait (up to 30 s) for the display device with the
+# X starts seconds into the boot. Wait (up to 30 s) for the display device with the
 # LVDS connector and its /dev node instead of starting X on a guess and burning a restart.
 CARD=""
 n=0

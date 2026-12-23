@@ -3,7 +3,7 @@
 # on the PHY exactly as the BootROM left it; no PHY driver can suspend it.
 # The v1 list's own notes:
 # Device-tree nodes the v1 tree may enable (anything else fails the build).
-# Reviewed 2026-11-23: needed ones plus inert ones with nothing to bind them
+# The list: needed ones plus inert ones with nothing to bind them
 # (idle-states and OPP tables no CPU refers to, QoS syscons, fixed clocks,
 # perf counters, the SoC timer). No PMIC, I2C, MMC, VOP, GPU or DMA.
 /

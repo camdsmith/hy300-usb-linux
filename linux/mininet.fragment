@@ -1,11 +1,11 @@
-# mininet (27 Nov 2026): the mini (MaskROM RAM) kernel with USB networking instead of the display,
-# for HY300 unit 3's recovery restore: Android's own recovery goes back into the eMMC partition
+# mininet: the mini (MaskROM RAM) kernel with USB networking instead of the display,
+# for the TXCZ board's recovery restore: Android's own recovery goes back into the eMMC partition
 # "recovery" through `nc -l -p 5002 | recwrite 113246208` (linux/initramfs/recwrite.c). Display and
 # networking together do not fit under the MaskROM payload cap (7.56 MiB > 7.0), and the restore
 # needs no picture. Lines here override mini.fragment's.
 #
-# USB NCM next to the ACM console, IPv4 only: init gives usb0 10.55.0.2 and offers the laptop
-# 10.55.0.1 (no gateway, no DNS), so a file reaches the projector without root on the laptop.
+# USB NCM next to the ACM console, IPv4 only: init gives usb0 10.55.0.2 and offers the host computer
+# 10.55.0.1 (no gateway, no DNS), so a file reaches the projector without root on the host.
 enable NET
 enable UNIX
 enable INET
@@ -28,6 +28,6 @@ disable DRM_PANEL_LVDS
 disable DRM_FBDEV_EMULATION
 disable FB_DEVICE
 disable BACKLIGHT_GPIO
-# 27 Nov: stage 1 of the unit 3 desktop route: receive the desk3 kernel over NCM and start it
+# Stage 1 of the TXCZ desktop route: receive the desk3 kernel over NCM and start it
 # with kexec_file_load (/bin/kexecboot). Needs HOTPLUG_CPU (mini) so BL31 can stop CPUs 1-3.
 enable KEXEC_FILE

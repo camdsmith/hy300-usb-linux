@@ -1,5 +1,5 @@
 #!/bin/sh
-# /init for HY300 unit 2, bring-up v1. Runs from RAM; writes nothing to storage.
+# /init for the HY300 (RK3326 boards). Runs from RAM as PID 1.
 #
 # 1. Mount the kernel filesystems and save evidence to /run/www (RAM):
 #    cmdline, cpuinfo, meminfo, iomem, the running config, the device tree the
@@ -7,15 +7,15 @@
 #    boot-mode registers, the clock tree, and the 128 KiB at 0x08300000 where
 #    U-Boot keeps the vendor kernel device tree.
 # 2. Become a USB device on the projector's own socket (2207:fff0): ACM
-#    console + NCM network. The laptop drives the ACM data pipe directly with
+#    console + NCM network. The host computer drives the ACM data pipe directly with
 #    scripts/acmcon.py, so it needs no serial-port permissions.
 #    A kernel without networking (the "mini" build, linux/mini.fragment) gets
 #    the ACM console only: no NCM function, no usb0, no httpd.
-# 3. Card kernel (26 Nov): the panel, the Debian root on the SD card and the desktop start
+# 3. Card kernel: the panel, the Debian root on the SD card and the desktop start
 #    straight after the gadget is bound, without waiting for a host computer, and every
 #    boot's log is kept on the card (/var/log/hy300/boots/ in the Debian tree).
 # 4. Keep the USB PHY switched on (mainline suspends it when it sees no 5 V).
-#    If the laptop has not configured the gadget within 45 s, re-bind it and wait
+#    If the host computer has not configured the gadget within 45 s, re-bind it and wait
 #    30 s more. Then, with a desktop running: stay up (port to USB host if the kernel can
 #    and /etc/hy300/usb-port allows). Without one (a USB-loaded kernel): park in MaskROM at
 #    100 + 20 * code s after boot, so the time the board takes to come back says what
@@ -27,8 +27,8 @@
 # 5. Otherwise: a shell on the ACM console, busybox httpd serving /run/www
 #    (httpd only when the kernel has networking).
 #
-# Nothing here mounts or opens the eMMC; v1's device tree does not even
-# describe it.
+# The eMMC is switched read-only as soon as it appears. Only the stock profile writes to it:
+# the boot message in `misc` and, on uninstall, the saved recovery image.
 
 PATH=/bin:/sbin
 export PATH
@@ -68,20 +68,20 @@ log "HY300 unit 2 bring-up v1: init starting"
 # Safety net, first thing: the boot-mode register decides where a reset lands.
 # `rebootto loader` overwrites it through the kernel's reboot-mode driver.
 # 0x5242C301 = BOOT_LOADER (U-Boot) = BOOT_BL_DOWNLOAD (Linux); 0xEF08A53C = MaskROM.
-# 25 Nov: NOT preset here any more. Until the laptop has configured the USB console, the
-# register keeps what our stub wrote (BOOT_BROM_DOWNLOAD), so a hang or a watchdog reset
-# before then comes back as MaskROM, which the laptop can always recover from. Measured
-# 25 Nov 20:25: with a bootable card in the slot the boot ROM still honours that value.
-# Presetting Loader at once (as before) made a card image that hangs after this point
+# It is not preset to Loader here. Until the host computer has configured the USB console, the
+# register is held at MaskROM (BOOT_BROM_DOWNLOAD), so a hang or a watchdog reset
+# before then comes back as MaskROM, which the host can always recover from. The boot ROM
+# honours that value even with a bootable card in the slot.
+# Presetting Loader at once would make a card image that hangs after this point
 # restart from the card for ever. The preset to Loader happens once the console works.
-# 26 Nov: hy300.boot=stock = started by the projector's OWN U-Boot from the `recovery` partition
+# hy300.boot=stock = started by the projector's own U-Boot from the `recovery` partition
 # (installed by the signed USB update). Then: never touch the boot-mode register (the vendor U-Boot
 # reads it: Loader would land in Rockusb, MaskROM in the boot ROM), no USB console gadget (the
 # socket is a USB host for the stick that holds our root filesystem), and Android/Linux is chosen
 # by the boot message in misc ("boot-recovery" = this Linux; empty = Android).
 STOCK=0
 grep -q "hy300.boot=stock" /proc/cmdline && STOCK=1
-# 27 Nov: ONE kernel for both routes (desk3: kexec in RAM, and unit 3's `recovery` partition). The
+# One kernel serves both routes (desk3: kexec in RAM, and the TXCZ board's `recovery` partition). The
 # vendor U-Boot always puts "androidboot.storagemedia=" into /chosen/bootargs (its rockchip_get_bootdev);
 # the forced command line hides it from /proc/cmdline but not from the tree. MaskROM and kexec starts
 # never have it (our trees carry no androidboot items; kexecboot passes an empty command line).
@@ -89,13 +89,13 @@ if [ "$STOCK" = 0 ] && tr '\0' ' ' < /proc/device-tree/chosen/bootargs 2>/dev/nu
 	STOCK=1
 	log "started by the vendor U-Boot (androidboot.storagemedia= in /chosen/bootargs): stock profile"
 fi
-# hy300.nobcb=1 (desk3, 27 Nov USB-stick proof of concept): this Linux never writes "boot-recovery"
+# hy300.nobcb=1 (desk3): this Linux never writes "boot-recovery"
 # into misc, so every power-on is Android; it only clears a boot message somebody else left there.
 NOBCB=0
 grep -q "hy300.nobcb=1" /proc/cmdline && NOBCB=1
-# 28 Nov: WRAP=1 = started by a vendor U-Boot through linux/usbinstall/wrap-dtb.py (unit 2's SD card or
-# USB stick: our tree says hy300.dtbwrap=1). Standalone, no laptop: no session cap (the 80 C limit stays),
-# and the boot-mode register is NOT preset to Loader, so a reset or a short mains-off starts the projector
+# WRAP=1 = started by a vendor U-Boot through linux/usbinstall/wrap-dtb.py (the Q2707 board's SD card or
+# USB stick: our tree says hy300.dtbwrap=1). Standalone, no host computer: no session cap (the 80 C limit stays),
+# and the boot-mode register is not preset to Loader, so a reset or a short mains-off starts the projector
 # normally again instead of leaving it in U-Boot's download mode (a dark projector).
 WRAP=0
 tr '\0' ' ' < /proc/device-tree/chosen/bootargs 2>/dev/null | grep -q "hy300.dtbwrap=1" && WRAP=1
@@ -114,15 +114,15 @@ else
 fi
 mark 0x3002
 
-# Session cap, enforced here and not by the laptop (review #3): the lamp is
-# lit while Linux runs and nobody has checked the fan. hy300.cap=N on the
-# command line (seconds since boot); the laptop may extend it over the
+# Session cap, enforced here and not by the host computer: the lamp is
+# lit while Linux runs and nothing checks that the fan runs. hy300.cap=N on the
+# command line (seconds since boot); the host may extend it over the
 # console with `echo N > /run/cap`. When it runs out: park in MaskROM.
 # Under QEMU (desk test) the cap is 60 s so the parking path gets exercised.
 cap=$(sed -n 's/.*hy300\.cap=\([0-9][0-9]*\).*/\1/p' /proc/cmdline)
 [ -n "$cap" ] || cap=240
 # Under the vendor U-Boot nobody is on the USB console to extend it and a park in MaskROM with no
-# laptop attached is just a dark projector: no cap (the temperature limit and the lamp's own
+# host computer attached is just a dark projector: no cap (the temperature limit and the lamp's own
 # 75 C cut-out stay). desk3's hy300.cap=3600 is for the RAM route.
 { [ "$STOCK" = 1 ] || [ "$WRAP" = 1 ]; } && cap=0
 if grep -q "linux,dummy-virt" /proc/device-tree/compatible 2>/dev/null; then
@@ -141,7 +141,7 @@ else
 fi
 # SoC temperature (v4 tree: tsadc on). On the MaskROM route nothing lights the lamp and
 # nothing runs the fan, so this is what makes a long session safe: every 5 s the reading
-# goes to temp.log, and at the limit (80 C; the laptop may change it with
+# goes to temp.log, and at the limit (80 C; the host may change it with
 # `echo MILLIDEGREES > /run/tmax`) the board parks itself in MaskROM.
 TZ=/sys/class/thermal/thermal_zone0/temp
 echo 80000 > /run/tmax
@@ -201,16 +201,15 @@ cat /sys/kernel/debug/clk/clk_summary > "$W/clk_summary-start.txt" 2>/dev/null
 memdump 0x08300000 0x20000 > "$W/vendor-region.bin" 2> "$W/vendor-region.err"
 head -c 8 "$W/vendor-region.bin" | od -An -tx1 > "$W/vendor-region.head.txt"
 sha256sum "$W"/*.txt "$W"/*.dtb "$W"/*.bin > "$W/SHA256SUMS" 2>/dev/null
-# v2 and later describe the eMMC: mark it read-only the moment it appears (v1 has none).
-# Keyed on the model's "eMMC read-only" (v2 and v3 both carry it); until 24 Nov 15:30 it
-# keyed on "bring-up v2", which a v3 tree would have skipped.
-# 26 Nov: and ALWAYS under the vendor U-Boot (hy300.boot=stock): unit 3's model string does not say it.
-# 27 Nov: and on unit 3 by its compatible, whatever the profile (the RAM route from MaskROM runs
-# unit 3's tree without hy300.boot=stock, and its model string does not carry the words either).
+# Trees that describe the eMMC: mark it read-only the moment it appears. Three triggers:
+# the words "eMMC read-only" in the tree's model string (the Q2707 trees from v2 on);
+# a start by the vendor U-Boot (hy300.boot=stock), because the TXCZ tree's model string does
+# not carry those words; and the TXCZ board's compatible, whatever the profile (the RAM route
+# from MaskROM runs that tree without hy300.boot=stock).
 if grep -q "eMMC read-only" /proc/device-tree/model 2>/dev/null || [ "$STOCK" = 1 ] ||
 	grep -q "hy300,txcz-unit3" /proc/device-tree/compatible 2>/dev/null; then
 	n=0
-	# any mmcblk disk (unit 3's eMMC need not be mmcblk0)
+	# any mmcblk disk (the TXCZ board's eMMC need not be mmcblk0)
 	while ! ls /sys/block 2>/dev/null | grep -q "^mmcblk[0-9]*$" && [ "$n" -lt 20 ]; do sleep 1; n=$((n + 1)); done
 	sleep 2
 	# Two passes, in case partitions or boot areas appear a moment after the disk.
@@ -231,9 +230,9 @@ log "evidence saved: wdt_cr=$(cat "$W/wdt_cr.txt") bootmode=$(cat "$W/bootmode_r
 
 G=/sys/kernel/config/usb_gadget/hy300
 mkdir -p "$G"
-# Rockchip vendor ID on purpose: the laptop already lets its user open 2207
-# devices (that is why rkdeveloptool runs without sudo there), so the console
-# can be driven over raw USB without root. 0xfff0 is not a Rockchip mode PID.
+# Rockchip vendor ID on purpose: a host computer set up for rkdeveloptool already lets
+# its user open 2207 devices without sudo, so the console can be driven over raw USB
+# without root. 0xfff0 is not a Rockchip mode PID.
 echo 0x2207 > "$G/idVendor"
 echo 0xfff0 > "$G/idProduct"
 echo 0x0100 > "$G/bcdDevice"
@@ -284,8 +283,8 @@ fi
 # the PHY is held suspended and 0 while it runs; 0x120 bit 9 = B-session valid (the
 # PHY sees 5 V on its VBUS input), bit 6 = ID. Mainline's PHY driver suspends the
 # port 3 s after the gadget starts if it sees no B-session, and nothing wakes it
-# again. If this board's USB-A socket does not route the laptop's 5 V to that input,
-# the gadget would vanish from the laptop 3 s after appearing. phy_on undoes that.
+# again. If this board's USB-A socket does not route the host's 5 V to that input,
+# the gadget would vanish from the host 3 s after appearing. phy_on undoes that.
 phy() { echo "con0=$(devmem 0xff2c0100 32 2>/dev/null) st=$(devmem 0xff2c0120 32 2>/dev/null)"; }
 phy_on() {
 	case "$(devmem 0xff2c0100 32 2>/dev/null)" in
@@ -301,7 +300,7 @@ bvalid() {
 		*) echo x;;
 	esac
 }
-# Wait up to $1 s for the laptop to configure the gadget; every state the
+# Wait up to $1 s for the host computer to configure the gadget; every state the
 # controller passes through is logged once and kept in $seen ("|a|b|").
 seen="|"
 wait_cfg() {
@@ -320,17 +319,17 @@ wait_cfg() {
 }
 
 # ---- Panel, Debian root and desktop: started now, before the wait for a host computer ----
-# (26 Nov: a card boot must reach the desktop by itself. Until then they came after the USB wait, so with no laptop on the port the desktop took over two
-# minutes, behind an untested switch to USB host mode.) The gadget is already bound above,
+# A card boot must reach the desktop by itself: started after the USB wait, with no host
+# computer on the port, the desktop would take over two minutes. The gadget is already bound above,
 # so the USB console comes first whatever happens here.
 
 # Panel bring-up the way the stock U-Boot does it (reset pulse, ID, setup words): without
-# the reset pulse the panel stays dark (25 Nov). Only when the v7 tree describes the panel.
-# hy300panel drives unit 2's panel pins (GPIO3 B3/B4/B7/C0), hard-coded. On unit 3 (TXCZ board)
-# those lines are Lcd_power, the rk628 reset and others: run it on unit 2's trees ONLY.
+# the reset pulse the panel stays dark. Only when the tree describes the panel (v7 on).
+# hy300panel drives the Q2707 board's panel pins (GPIO3 B3/B4/B7/C0), hard-coded. On the TXCZ board
+# those lines are Lcd_power, the rk628 reset and others: run it on the Q2707 trees only.
 MODEL=$(tr -d '\0' < /proc/device-tree/model 2>/dev/null)
 case "$MODEL" in *"HY300 projector (RK3326) bring-up"*) PANEL_TOOL=1;; *) PANEL_TOOL=0; log "panel tool skipped: not a unit 2 tree ($MODEL)";; esac
-# Unit 3 (TXCZ board): no SPI init sequence exists; its U-Boot only pulses the panel reset
+# TXCZ board: no SPI init sequence exists; its U-Boot only pulses the panel reset
 # (GPIO3_C6, active low) after enabling the panel. panel-lvds cannot release a reset, so do it here:
 # read-modify-write of GPIO3 (0xff270000: data 0x00, direction 0x04), bit 22 only, before the
 # desktop starts (the lamp GPIO3_B3 and enable GPIO3_C7 are not changing now).
@@ -342,7 +341,7 @@ case "$MODEL" in *"HY300 unit 3"*)
 		usleep 150000 2>/dev/null || sleep 1
 		devmem $g3 32 $(( $(devmem $g3 32) | bit ))
 		log "unit 3 panel reset pulsed (GPIO3_C6): data $dr0 -> $(devmem $g3 32), direction $ddr0 -> $(devmem $((g3 + 4)) 32)"
-		# 27 Nov: then the panel controller's own set-up, as unit 3's vendor kernel sends it at every
+		# Then the panel controller's own set-up, as the board's vendor kernel sends it at every
 		# boot (26 command blocks over GPIO2_A1-A3, controller reset GPIO3_C5). Lamp untouched.
 		if [ -x /bin/u3lcd ]; then
 			u3lcd init > "$W/u3lcd.txt" 2>&1
@@ -404,11 +403,11 @@ restore_stock_recovery() {
 		return 1
 	fi
 }
-bcb_set() {   # $1 = boot-recovery, or empty to clear. Writes the 32-byte command field ONLY.
+bcb_set() {   # $1 = boot-recovery, or empty to clear. Writes the 32-byte command field only.
 	m=$(part_dev misc) || { log "no misc partition on the eMMC: boot message unchanged"; return 1; }
 	d=${m%p*}
-	# 27 Nov: no write at all when misc already says it (an empty message stays unwritten), and
-	# under hy300.nobcb=1 never "boot-recovery" (USB-stick proof of concept: Android stays the default).
+	# No write at all when misc already says it (an empty message stays unwritten), and
+	# under hy300.nobcb=1 never "boot-recovery" (Android stays the default).
 	cur=$(dd if="$m" bs=32 count=1 2>/dev/null | tr -d '\0')
 	[ "$cur" = "$1" ] && { log "misc boot message already '$cur' ($m): not written"; return 0; }
 	[ "$NOBCB" = 1 ] && [ -n "$1" ] && { log "hy300.nobcb=1: misc NOT set to '$1' (stays '$cur')"; return 1; }
@@ -449,20 +448,20 @@ if [ "$STOCK" = 1 ]; then
 	# Give the stick time to enumerate.
 	LABEL=HY300LINUX
 	STICKDIR=/mnt/stick
-	# 27 Nov: a boot message left in misc by anyone else (an AOSP `reboot recovery`) is cleared
+	# A boot message left in misc by anyone else (an AOSP `reboot recovery`) is cleared
 	# first, before anything can hang, so the next power-on is Android whatever happens here.
 	if [ "$NOBCB" = 1 ] && m=$(part_dev misc) && [ -n "$(dd if="$m" bs=32 count=1 2>/dev/null | tr -d '\0')" ]; then
 		bcb_set ""
 	fi
-	# 27 Nov (unit 3 USB-stick proof of concept): the projector's one USB socket holds the laptop's
-	# cable until the restart into `recovery`, so the stick goes in after it. Wait up to
+	# When Linux was put into `recovery` over the USB cable, the projector's one USB socket holds
+	# that cable until the restart, so the stick goes in after it. Wait up to
 	# hy300.stickwait=N s (default 90) and say so on the wall: the lamp is lit for the prompt only
 	# when the fan line is driven on and the SoC is under 75 C (the same rule as hy300-desktop-start).
 	SW=$(sed -n 's/.*hy300\.stickwait=\([0-9][0-9]*\).*/\1/p' /proc/cmdline)
-	# 29 Nov: 90 s (was 300): the package route has the stick in already; a hand swap of the laptop
-	# cable for the stick takes under a minute. hy300.stickwait=N still overrides.
+	# 90 s is enough: the package route has the stick in already, and swapping the host's
+	# cable for the stick by hand takes under a minute. hy300.stickwait=N overrides.
 	[ -n "$SW" ] || SW=90
-	# 28 Nov: unit 2's SD-card boot (WRAP): the card is always there with its own root, so only look for
+	# The Q2707 board's SD-card boot (WRAP): the card is always there with its own root, so only look for
 	# the stick briefly, then fall back to the card (below).
 	[ "$WRAP" = 1 ] && [ "$SW" = 90 ] && SW=30
 	grep -q "linux,dummy-virt" /proc/device-tree/compatible 2>/dev/null && SW=15   # QEMU desk test (u3stick)
@@ -500,7 +499,7 @@ if [ "$STOCK" = 1 ]; then
 	done
 	log "USB stick root (label HY300LINUX): ${ROOTDEV:-not found} after ${n}s; block devices: $(ls /sys/class/block | tr '\n' ' ')"
 	[ -f "$STICKDIR/hy300-linux/UNINSTALL" ] && restore_stock_recovery
-	# 28 Nov (WRAP, unit 2's SD card): no stick -> the Debian root on the card's userdata partition
+	# WRAP (the Q2707 board's SD card): no stick -> the Debian root on the card's userdata partition
 	if [ -z "$ROOTDEV" ] && [ "$WRAP" = 1 ]; then
 		find_rootdev
 		if [ -n "$ROOTDEV" ]; then
@@ -511,7 +510,7 @@ if [ "$STOCK" = 1 ]; then
 else
 find_rootdev
 fi
-# 26 Nov: this now runs seconds into the boot, so do not lose a race with the card: when the SD
+# This runs seconds into the boot, so do not lose a race with the card: when the SD
 # controller exists (card kernels, v6 tree and later) and no "userdata" partition is there yet,
 # look again for up to 15 s. Without the controller (USB-loaded v1..v5 kernels, QEMU) no wait.
 if [ -z "$ROOTDEV" ] && [ -d /sys/devices/platform/ff370000.mmc ] || [ -z "$ROOTDEV" ] && [ -d /sys/bus/platform/devices/ff370000.mmc ]; then
@@ -563,7 +562,7 @@ if [ "$QTDESK" = 1 ] || { [ -n "$ROOTDEV" ] && [ "$(dd if="$ROOTDEV" bs=1 skip=1
 		[ "$n" -gt 30 ] && rm -f "$B/boot-$(printf %04d $((n - 30)))".*
 		sync
 		log "Debian root mounted from $ROOTDEV ($(cut -d' ' -f1 "$R/etc/debian_version" 2>/dev/null)); this boot's log: /var/log/hy300/boots/$bn.log"
-		# 29 Nov: the root on a USB stick (stock profile) and the stick is pulled out: restart at once
+		# The root is on a USB stick (stock profile) and the stick is pulled out: restart at once
 		# (recovery route: Android; WRAP: the SD card's Linux). Nothing can be synced to a stick that is gone.
 		if [ "$STOCK" = 1 ]; then
 			case "$ROOTDEV" in /dev/sd*)
@@ -581,11 +580,10 @@ if [ "$QTDESK" = 1 ] || { [ -n "$ROOTDEV" ] && [ "$(dd if="$ROOTDEV" bs=1 skip=1
 	fi
 else
 	log "no Debian root (ext4 labelled $LABEL): no desktop"
-	# 27 Nov: under hy300.nobcb=1 nothing is sticky, so stay and put the reason on the wall (a photo is
-	# the only log of a stick-less boot); the next power-on is Android. Otherwise back to Android now.
-	# 29 Nov (the owner: stick out must mean Android): on the recovery route no stick = restart into Android
-	# (misc stays empty, the package on a stick disarms itself before it restarts, so no loop). Only under
-	# WRAP (unit 2's SD card: there is no Android to go back to) stay with the log on the wall.
+	# No stick must mean Android: on the recovery route, restart into Android now (misc stays
+	# empty, and the package on a stick disarms itself before it restarts, so no loop). Only under
+	# WRAP (the Q2707 board's SD card: there is no Android to go back to) stay and put the reason
+	# on the wall (a photo is the only log of a stick-less boot).
 	if [ "$STOCK" = 1 ] && [ "$NOBCB" = 1 ] && [ "$WRAP" = 0 ]; then
 		[ -c /dev/tty1 ] && printf '\033c\n  HY300: no USB stick. Restarting into Android.\n' > /dev/tty1 2>/dev/null
 		back_to_android "no root filesystem on a USB stick (label HY300LINUX) after ${SW}s"
@@ -600,8 +598,8 @@ fi
 
 # The USB port's role, set on the card (Debian tree): /etc/hy300/usb-port = auto (default:
 # device, then host if no host computer configured the console in 75 s), device (never
-# host), host (host at once). /etc/hy300/usb-port.once overrides it for ONE boot and is
-# removed as it is read, so a test of host mode cannot lock the laptop out for good.
+# host), host (host at once). /etc/hy300/usb-port.once overrides it for one boot and is
+# removed as it is read, so a test of host mode cannot lock the host computer out for good.
 USBPORT=auto
 if [ "$ROOT_OK" = 1 ]; then
 	if [ -f "$R/etc/hy300/usb-port.once" ]; then
@@ -665,8 +663,8 @@ usb_host_capable() {
 	[ -d /sys/bus/usb/drivers/hub ] && grep -q "eMMC read-only" /proc/device-tree/model 2>/dev/null &&
 		tr -d '\0' < /proc/device-tree/usb@ff300000/dr_mode 2>/dev/null | grep -qx otg
 }
-# USB host mode (v9 tree, card kernel with USB host, 25 Nov): the port becomes a host for a
-# hub, keyboard, mouse and USB Ethernet. The way back is the laptop cable at the next
+# USB host mode (v9 tree, card kernel with USB host): the port becomes a host for a
+# hub, keyboard, mouse and USB Ethernet. The way back is the host computer's cable at the next
 # power-on (usb-port auto), or usb-port.once.
 to_host() {
 	log "switching the USB port to HOST ($1); syncing the log first"
@@ -712,12 +710,12 @@ if [ "$st" != configured ] && [ "$HOSTMODE" = 0 ] && [ "$DESKTOP" = 1 ]; then
 	# gets the console.
 	log "no host computer on USB: staying up for the desktop (the console appears if one is plugged in later)"
 elif [ "$st" != configured ] && [ "$HOSTMODE" = 0 ]; then
-	# Say why by WHEN the board comes back (MaskROM since 25 Nov): the laptop times the return
+	# Say why by when the board comes back in MaskROM: the host computer times the return
 	# from the kick (session.sh decodes it). Reboot at 100 + 20 * code s after boot:
 	#   1 (120 s) no UDC: the USB controller driver never registered
-	#   2 (140 s) the laptop never saw us, and the PHY saw no 5 V (B-session off)
-	#   3 (160 s) the laptop never saw us, though the PHY saw 5 V
-	#   4 (180 s) the laptop reset or addressed us, but never configured us
+	#   2 (140 s) the host never saw us, and the PHY saw no 5 V (B-session off)
+	#   3 (160 s) the host never saw us, though the PHY saw 5 V
+	#   4 (180 s) the host reset or addressed us, but never configured us
 	#   5 (200 s) anything else
 	code=5
 	if [ -z "$UDC" ]; then
@@ -733,13 +731,13 @@ elif [ "$st" != configured ] && [ "$HOSTMODE" = 0 ]; then
 	at=$((100 + 20 * code))
 	log "gadget not configured (code $code): parking in MaskROM at ${at}s after boot"
 	while [ "$(cut -d. -f1 /proc/uptime)" -lt "$at" ]; do sleep 1; done
-	# MaskROM, not Loader (25 Nov): from a card, Loader would start the same image again.
+	# MaskROM, not Loader: from a card, Loader would start the same image again.
 	park-maskrom
 	sleep 5
 fi
 
 # The console works: from here a reset (rebootto loader, panic, watchdog) starts the same
-# boot again (unit 1: from the card; unit 2: its U-Boot's Loader mode).
+# boot again (a board booting from a card: from the card; one with a vendor U-Boot: its Loader mode).
 if [ "$st" = configured ] && [ "$WRAP" = 1 ]; then
 	log "console configured; boot-mode register left alone (WRAP: a reset is a normal start)"
 elif [ "$st" = configured ]; then
@@ -749,7 +747,7 @@ fi
 
 mark 0x3006
 if [ "$HOSTMODE" = 1 ]; then
-	# USB Ethernet: the first network interface whose device sits on the USB HOST bus (the
+	# USB Ethernet: the first network interface whose device sits on the USB host bus (the
 	# gadget's own usb0 has a gadget parent and is skipped), then DHCP from the house router.
 	ifconfig lo 127.0.0.1 up 2>/dev/null
 	IF=""
@@ -768,13 +766,13 @@ if [ "$HOSTMODE" = 1 ]; then
 	fi
 	log "host mode: USB devices now: $(ls /sys/bus/usb/devices 2>/dev/null | tr '\n' ' ')"
 elif [ "$NET" = 1 ]; then
-	ifconfig lo 127.0.0.1 up 2>/dev/null       # 25 Nov: the Debian tree's services need loopback
+	ifconfig lo 127.0.0.1 up 2>/dev/null       # the Debian tree's services need loopback
 	ifconfig usb0 up 2>/dev/null
 	ip addr add 10.55.0.2/24 dev usb0 2>/dev/null
-	# DHCP for the laptop's side of the link (25 Nov): without it the laptop's NetworkManager
-	# gives up after its DHCP timeout and drops even the link-local address, and the laptop's
-	# user may not add a fixed profile. One lease, 10.55.0.1, and NO router or DNS option, so
-	# the laptop's own internet route is never touched.
+	# DHCP for the host's side of the link: without it the host's NetworkManager
+	# gives up after its DHCP timeout and drops even the link-local address, and the host's
+	# user may not add a fixed profile. One lease, 10.55.0.1, and no router or DNS option, so
+	# the host's own internet route is never touched.
 	printf 'start 10.55.0.1\nend 10.55.0.1\ninterface usb0\nmax_leases 1\nlease_file /run/udhcpd.leases\nopt subnet 255.255.255.0\nopt lease 86400\n' > /run/udhcpd.conf
 	touch /run/udhcpd.leases
 	udhcpd /run/udhcpd.conf && log "udhcpd on usb0: offers the laptop 10.55.0.1/24, no gateway, no DNS"
@@ -796,16 +794,16 @@ if [ "$HOSTMODE" = 0 ]; then
 	) &
 fi
 
-# ---- 27 Nov: unit 3's desktop with its root on the laptop (desk3 kernel: hy300.nbd=1) ----
-# Started by kexec from the mininet kernel (/bin/kexecboot). The root is a qcow2 COPY of unit 2's
-# Debian tree on the laptop, served by qemu-nbd (export hy300root) over the USB network, through a
-# connection the laptop opens: read-write to that copy only. The eMMC stays read-only, and the boot-mode register is
-# NOT set to Loader here, so a reset still lands in MaskROM (RAM session rules).
+# ---- The TXCZ board's desktop with its root on the host computer (desk3 kernel: hy300.nbd=1) ----
+# Started by kexec from the mininet kernel (/bin/kexecboot). The root is a qcow2 copy of a
+# Debian tree on the host, served by qemu-nbd (export hy300root) over the USB network, through a
+# connection the host opens: read-write to that copy only. The eMMC stays read-only, and the boot-mode register is
+# not set to Loader here, so a reset still lands in MaskROM (RAM session rules).
 if grep -q "hy300.nbd=1" /proc/cmdline && [ "$ROOT_OK" = 0 ] && [ "$NET" = 1 ] && [ "$HOSTMODE" = 0 ] && [ -b /dev/nbd0 ]; then
-	# The host's firewall may drop connections the projector opens to it (27 Nov: nbd-client
-	# "Connection timed out"). So the HOST dials in:
+	# The host's firewall may drop connections the projector opens to it (nbd-client then says
+	# "Connection timed out"). So the host dials in:
 	# its relay (a small TCP relay on the host) connects to 10.55.0.2:10810, and only then this nc
-	# starts a second listener on 10809 for nbd-client, joined to the laptop's connection.
+	# starts a second listener on 10809 for nbd-client, joined to the host's connection.
 	nc -l -p 10810 -e nc -l -p 10809 >> "$W/nbd.log" 2>&1 &
 	log "NBD bridge listening on 10810 for the laptop's relay (nbd-client then uses 127.0.0.1:10809)"
 	n=0
@@ -814,8 +812,8 @@ if grep -q "hy300.nbd=1" /proc/cmdline && [ "$ROOT_OK" = 0 ] && [ "$NET" = 1 ] &
 		sleep 2; n=$((n + 2))
 	done
 	sleep 1
-	# ext4 labelled hy300root (unit 2's card tree) or HY300LINUX (the stick tree built for unit 3,
-	# 26 Nov: Xfce, unit 2's 137 packages; served as a qcow2 overlay, its base image untouched)
+	# ext4 labelled hy300root (the Q2707 card tree) or HY300LINUX (the stick tree built for the TXCZ
+	# board: Xfce, the same 137 packages; served as a qcow2 overlay, its base image untouched)
 	nlabel=$(dd if=/dev/nbd0 bs=1 skip=1144 count=16 2>/dev/null | tr -d '\0')
 	if [ "$n" -lt 180 ] && [ "$(dd if=/dev/nbd0 bs=1 skip=1080 count=2 2>/dev/null | od -An -tx1 | tr -d ' ')" = 53ef ] &&
 		case "$nlabel" in hy300root|HY300LINUX) true;; *) false;; esac &&
@@ -825,8 +823,8 @@ if grep -q "hy300.nbd=1" /proc/cmdline && [ "$ROOT_OK" = 0 ] && [ "$NET" = 1 ] &
 		mount -o bind /dev "$R/dev"; mount -o bind /dev/pts "$R/dev/pts"
 		mount -t tmpfs tmpfs "$R/run"; mount -t tmpfs tmpfs "$R/tmp"
 		log "Debian root from the laptop (nbd0, label $nlabel, $(cat /sys/block/nbd0/size) sectors) after ${n}s: $(cut -d' ' -f1 "$R/etc/debian_version" 2>/dev/null)"
-		# Unit 3: its panel controller (block 24, 0x36 03) already turns the picture the right way
-		# round for its optics (text read correctly on the wall, 27 Nov 12:10): no Weston flip.
+		# TXCZ board: its panel controller (block 24, 0x36 03) already turns the picture the right way
+		# round for its optics (text reads correctly on the wall): no Weston flip.
 		case "$MODEL" in *"HY300 unit 3"*)
 			[ -f "$R/root/.config/weston.ini" ] && sed -i 's/^transform=flipped$/transform=normal/' "$R/root/.config/weston.ini" &&
 				log "weston.ini: LVDS-1 $(grep '^transform=' "$R/root/.config/weston.ini" | head -n 1) (unit 3)";;

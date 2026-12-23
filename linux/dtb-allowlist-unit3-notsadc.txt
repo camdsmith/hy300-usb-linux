@@ -1,4 +1,4 @@
-# Unit 3 full RAM tree WITHOUT tsadc (27 Nov: mainline's px30 tsadc kills unit 3, an RK3326S)
+# TXCZ full RAM tree without tsadc (mainline's px30 tsadc shuts the board down: its chip is an RK3326S)
 /
 /arm-pmu
 /clock-controller@ff2b0000

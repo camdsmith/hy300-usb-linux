@@ -5,7 +5,7 @@
  * The board's only USB port (a USB-A socket) is a host port in the stock firmware (vendor
  * tree: usb20_otg dr_mode = "host"). We have used it as a USB device (console and network to
  * the host computer over an A-to-A cable). From v9 it starts as a device exactly as before, and
- * init switches it to host through the role switch only when no laptop has configured the
+ * init switches it to host through the role switch only when no host computer has configured the
  * console within about a minute (then: hub, keyboard, mouse, USB Ethernet). No VBUS regulator
  * is described: the vendor tree has none for this port (its 5 V comes from the board rail).
  */

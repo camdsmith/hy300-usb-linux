@@ -5,7 +5,7 @@
  *   hy300panel id      reset pulse, then read the panel's ID byte (no writes to the panel)
  *   hy300panel init    reset pulse, read the ID, then send the setup words for that ID
  *
- * Decoded 25 Nov from unit 2's own U-Boot (uboot partition, code at 0x00200000):
+ * Decoded from the board's own U-Boot (uboot partition, code at 0x00200000):
  *   panel prepare 0x26aaec, 16-bit SPI write 0x269cbc, 8-bit SPI write 0x269c38,
  *   8-bit SPI read 0x26a9d0, setup tables 0x26aa78 / 0x26aa94 / 0x26aac0.
  * Order there: enable asserted, prepare delay 20 ms, reset asserted 150 ms, released,
@@ -134,7 +134,7 @@ int main(int argc, char **argv)
 	g = m;
 	uint32_t dr0 = g[DR / 4], ddr0 = g[DDR / 4];
 	printf("GPIO3 before: data 0x%08x direction 0x%08x input 0x%08x\n", dr0, ddr0, g[EXT / 4]);
-	/* 28 Nov: GPIO3_C2 (bit 18) is the vendor panel node's blue-gpios; unit 2's vendor U-Boot leaves it an
+	/* GPIO3_C2 (bit 18) is the vendor panel node's blue-gpios; the vendor U-Boot leaves it an
 	 * output when it starts our kernel from the SD card. No driver of ours owns it and the read-modify-write
 	 * below keeps its direction and level, so it is not a reason to stop. */
 	if (ddr0 & ~(MINE | VENDOR_BLUE)) {

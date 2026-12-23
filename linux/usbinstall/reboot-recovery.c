@@ -1,10 +1,10 @@
 /*
  * reboot-recovery: one restart into the vendor U-Boot's `recovery`, through the boot-mode register
- * only (HY300 unit 3 stick boot, 28 Nov 2026). Run by hy300-stickboot.sh inside the STOCK recovery.
+ * only (HY300 TXCZ stick boot). Run by hy300-stickboot.sh inside the stock recovery.
  *
  * Why not `reboot recovery`: that goes through Android's init, which writes "boot-recovery" into an
- * empty boot message (misc) first. The vendor U-Boot never clears it, so every later power-on started
- * recovery: the 26 Nov trap. This calls the kernel directly. The vendor kernel's reboot-mode node
+ * empty boot message (misc) first. The vendor U-Boot never clears it, so every later power-on starts
+ * recovery. This calls the kernel directly. The vendor kernel's reboot-mode node
  * (syscon-reboot-mode, offset 0x200: mode-recovery = 0x5242c303, the same as ours) writes the register;
  * U-Boot boots `recovery` once and writes the normal value back. misc is not touched here.
  *

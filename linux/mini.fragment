@@ -1,4 +1,4 @@
-# HY300 unit 2, kernel "mini": `make tinyconfig`, then these lines, applied with
+# HY300, kernel "mini": `make tinyconfig`, then these lines, applied with
 # scripts/config exactly like kernel.fragment (build.sh with VARIANT=mini).
 # build.sh re-reads every line with `scripts/config --state` after olddefconfig
 # and fails the build on any disagreement, so a line Kconfig dropped cannot pass.
@@ -10,12 +10,12 @@
 #
 # Format as kernel.fragment ("enable NAME", "disable NAME", "set-str NAME VALUE"),
 # plus "set-val NAME NUMBER" for integer options. tinyconfig starts with almost
-# everything off, so most lines here switch something ON; the "disable" lines
+# everything off, so most lines here switch something on; the "disable" lines
 # switch off defaults that turn on by themselves once their menu becomes visible
 # (other Rockchip SoCs' clock drivers, VT, the extra initramfs decompressors...).
 #
 # "# @step NAME" comments mark size steps. Image file bytes with every line up to
-# and including that step (6.18.65, 24 Nov 2026); sizes move in 64 KiB jumps
+# and including that step (6.18.65); sizes move in 64 KiB jumps
 # because arm64 aligns its segments, so small drivers can land in padding:
 #   tinyconfig alone 1,961,992   mmc        3,782,664   ikconfig  5,486,600
 #   platform         2,353,160   watchdog   3,913,736   debugfs   5,619,720
@@ -60,14 +60,14 @@ disable GPIO_CDEV
 enable MFD_SYSCON
 enable PM
 enable ROCKCHIP_PM_DOMAINS
-# ROCKCHIP_PM_DOMAINS depends on the regulator CORE (6.18). The core alone has
+# ROCKCHIP_PM_DOMAINS depends on the regulator core (6.18). The core alone has
 # no driver for any chip and cannot change a voltage; the PMIC driver stays off.
 enable REGULATOR
 disable REGULATOR_FIXED_VOLTAGE
 # The CRU's reset lines, as in v1: dw_mmc and the UART deassert/pulse their own.
 enable RESET_CONTROLLER
 
-# --- Nothing that can change a voltage or a frequency (rule 6) -------------
+# --- Nothing that can change a voltage or a frequency -----------------------
 # tinyconfig lets all of these really be off (v1's defconfig forced CPU_IDLE,
 # PM_DEVFREQ and ARM_SCMI_PROTOCOL on through other platforms).
 disable CPU_FREQ
@@ -93,7 +93,7 @@ enable PRINTK
 enable PRINTK_TIME
 enable BUG
 enable TTY
-# disable VT  (27 Nov: VT enabled below for the unit 3 display path)
+# VT stays on: it is enabled below for the TXCZ display path.
 enable UNIX98_PTYS
 disable LEGACY_PTYS
 enable SERIAL_8250
@@ -119,7 +119,7 @@ enable STRICT_DEVMEM
 # init reads the watchdog and boot-mode registers, which drivers own.
 disable IO_STRICT_DEVMEM
 # No networking: init then builds an ACM-only gadget and runs no httpd.
-# (27 Nov: the mininet variant, linux/mininet.fragment, turns it on for unit 3's recovery restore.)
+# (The mininet variant, linux/mininet.fragment, turns it on.)
 disable NET
 
 # --- The safety arguments cannot be lost to the boot stub's (same as v1) -----
@@ -144,7 +144,7 @@ enable USB_LIBCOMPOSITE
 enable USB_CONFIGFS
 enable USB_CONFIGFS_ACM
 disable USB_CONFIGFS_NCM
-# Mass storage stays out (review #7): the eMMC must never reach the laptop's desktop.
+# Mass storage stays out: the eMMC must never reach the host computer's desktop.
 disable USB_CONFIGFS_MASS_STORAGE
 
 # @step mmc
@@ -173,14 +173,13 @@ enable WATCHDOG_HANDLE_BOOT_ENABLED
 # The kernel pings a running watchdog only until userspace takes it over: cap that at
 # 60 s, so a kernel that hangs before init while its ping worker still runs on another
 # core is still reset (init's busybox watchdog opens it within seconds of boot).
-# Added 24 Nov afternoon; NOT in the mini2 Image (the 08:48 build, only init swapped).
 set-val WATCHDOG_OPEN_TIMEOUT 60
 
 # @step i2c
-# --- Phase 5 step 1: the PMIC's live registers, read with i2cget only ---------------
+# --- The PMIC's live registers, read with i2cget only ------------------------
 # Inert with the v1 and v2 trees (check_dtb.py requires every i2c node disabled). The v3
 # tree enables only the PMIC's bus with no child node, so no PMIC driver can bind; busybox's
-# i2cget reads through /dev/i2c-N. Added 24 Nov afternoon; not in the mini2 Image.
+# i2cget reads through /dev/i2c-N.
 enable I2C
 enable I2C_CHARDEV
 enable I2C_RK3X
@@ -220,7 +219,7 @@ enable THERMAL
 enable THERMAL_OF
 enable ROCKCHIP_THERMAL
 
-# 27 Nov, unit 3: the display path, so a RAM-loaded kernel can light the panel and the lamp
+# TXCZ board: the display path, so a RAM-loaded kernel can light the panel and the lamp
 # (USB payloads are capped near 8 MiB, so the card kernel (12 MB) cannot be loaded that way).
 # No GPU, no logo, no input: VOP -> PX30 LVDS (DSI D-PHY in LVDS mode) -> panel-lvds, the lamp's
 # gpio-backlight (off at probe), and a framebuffer console on tty1 for a visible test.

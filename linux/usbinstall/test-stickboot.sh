@@ -1,10 +1,10 @@
 #!/bin/sh
-# Desk test of the stick boot package's update-binary (generic version, 29 Nov 2026). Runs INSIDE a
+# Desk test of the stick boot package's update-binary. Runs inside a
 # Linux container:
-#   docker run --rm --network none -v "$PWD/out/unit3-stickboot:/pkg:ro" -v "$PWD/linux/usbinstall:/src:ro" \
+#   docker run --rm --network none -v "$PWD/out/stickboot:/pkg:ro" -v "$PWD/linux/usbinstall:/src:ro" \
 #     -v STOCK_RECOVERY.img:/stock.img:ro -v OLD_LINUX_RECOVERY.img:/old.img:ro debian:trixie sh /src/test-stickboot.sh
 # /pkg/update-binary is the exact script signed into txupdate.zip; /pkg/stick is the stick folder.
-# /stock.img: a real Android recovery image (an Android boot image WITH a ramdisk, never put in the repo);
+# /stock.img: a real Android recovery image (an Android boot image with a ramdisk, never put in the repo);
 # /old.img: an older Linux recovery image of this project (ramdisk size 0, another sha256).
 # Stand-ins: recovery and misc are files behind by-name links, the stick is a folder under /mnt/media_rw,
 # the device tree is a folder (HY300_TEST_DT), getprop is a stub, the restart is printed ("would-run").

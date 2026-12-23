@@ -1,5 +1,5 @@
-# Unit 3 CARD tree (rk3326-hy300-unit3-card.dts, 27 Nov): unit 3's list plus the SD slot.
-# Device-tree nodes the unit 3 v1 tree (rk3326-hy300-unit3.dts, TXCZ board) may enable: v12's set without the SD slot, the Wi-Fi SDIO bus, its power sequence and switch; plus the IR receiver and the front LEDs.
+# TXCZ card tree (rk3326-hy300-unit3-card.dts): the TXCZ list plus the SD slot.
+# Device-tree nodes the TXCZ tree (rk3326-hy300-unit3.dts) may enable: v12's set without the SD slot, the Wi-Fi SDIO bus, its power sequence and switch; plus the IR receiver and the front LEDs.
 /
 /arm-pmu
 /clock-controller@ff2b0000

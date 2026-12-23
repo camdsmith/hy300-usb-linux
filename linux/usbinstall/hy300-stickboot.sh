@@ -1,6 +1,6 @@
 #!/system/bin/sh
 # HY300 (RK3326, TXCZ board, Android 12 "rk3326_sgo"): boot Linux from the USB stick, Android kept.
-# Run by the projector's STOCK recovery as META-INF/com/google/android/update-binary of the signed
+# Run by the projector's stock recovery as META-INF/com/google/android/update-binary of the signed
 # txupdate.zip on the stick's FAT partition (the TXCZ firmware's txcz_ota installs it without a prompt whenever
 # Android mounts the stick). As root:
 #   1. find the stick (USB socket to host, mount its FAT partition)
@@ -12,12 +12,12 @@
 #      kept next to it), then write ours (hy300-linux/u3rec.img, sha256-checked) and read it back; on a
 #      mismatch write the saved copy back and stop
 #   5. clear the boot message (misc+0, 32 bytes) and read it back: AOSP recovery itself wrote
-#      "boot-recovery" there when it started, and a set message is what made 26 Nov sticky
+#      "boot-recovery" there when it started, and a message left set makes every later start go to recovery
 #   6. disarm: txupdate.zip -> txupdate-pending.zip on the stick (our Linux renames it back once its
-#      desktop has run 60 s: /usr/local/sbin/hy300-stickboot-rearm), so a restart that does NOT reach
+#      desktop has run 60 s: /usr/local/sbin/hy300-stickboot-rearm), so a restart that does not reach
 #      Linux lands in Android with nothing to run, instead of Android -> recovery -> Android forever
-#   7. restart ONCE into recovery through the boot-mode register (hy300-linux/reboot-recovery: the
-#      kernel's RESTART2 "recovery", NOT `reboot recovery`, whose AOSP init writes misc again)
+#   7. restart once into recovery through the boot-mode register (hy300-linux/reboot-recovery: the
+#      kernel's RESTART2 "recovery", not `reboot recovery`, whose AOSP init writes misc again)
 # Then U-Boot starts our kernel from `recovery` with our device tree, and our init mounts the stick's
 # ext4 partition (label HY300LINUX). The next power-on without the stick is plain Android, which puts
 # its own recovery back (/vendor/bin/install-recovery.sh). Never touched: boot, super, vbmeta, dtbo,
@@ -52,7 +52,7 @@ find_stick() {
 		probe "$m" || mount -o remount,rw "$m" 2>/dev/null
 		probe "$m" && { echo "$m"; return 0; }
 	done
-	# In recovery the socket is a USB DEVICE (for adb); the stick needs HOST.
+	# In recovery the socket is a USB device (for adb); the stick needs host mode.
 	for o in ${HY300_TEST_OTG:-/sys/devices/platform/*/*usb2-phy*/otg_mode}; do
 		[ -w "$o" ] || continue
 		echo "socket mode was $(cat "$o"), switching to host" >> $LOG

@@ -2,9 +2,9 @@
 # The X session on the panel (run by xinit from hy300-xfce).
 export HOME=/root XDG_RUNTIME_DIR=/run/user/0 XDG_CURRENT_DESKTOP=XFCE LANG=C.UTF-8
 L=/var/log/hy300
-# Units 1 and 2: the projector's optics mirror the picture, so flip it left-right in X.
-# Unit 3 (TXCZ board, compatible hy300,txcz-unit3): its panel controller already turns the
-# picture the right way round (text read correctly on the wall, 27 Nov): no flip.
+# Q2707 boards: the projector's optics mirror the picture, so flip it left-right in X.
+# TXCZ board (compatible hy300,txcz-unit3): its panel controller already turns the
+# picture the right way round (text reads correctly on the wall): no flip.
 if tr '\0' '\n' < /proc/device-tree/compatible 2>/dev/null | grep -qx "hy300,txcz-unit3"; then
 	echo "$(date) unit 3: no reflect" >> "$L/xrandr.log"
 else

@@ -1,7 +1,7 @@
-# Unit 3 MINIMAL tree (27 Nov): unit 3's list minus the display chain, GPU, eMMC, thermal
+# TXCZ minimal tree: the TXCZ list minus the display chain, GPU, eMMC, thermal
 # sensor, IR, lamp, LEDs and panel (out/unit3-ram/unit3-min.dtb, derived from the RAM tree by fdtput:
-# the same shape as unit 2's first working tree: uart2, wdt, usb2phy, usb otg).
-# Device-tree nodes the unit 3 v1 tree (rk3326-hy300-unit3.dts, TXCZ board) may enable: v12's set without the SD slot, the Wi-Fi SDIO bus, its power sequence and switch; plus the IR receiver and the front LEDs.
+# the same shape as the Q2707 board's first working tree: uart2, wdt, usb2phy, usb otg).
+# Device-tree nodes the TXCZ tree (rk3326-hy300-unit3.dts) may enable: v12's set without the SD slot, the Wi-Fi SDIO bus, its power sequence and switch; plus the IR receiver and the front LEDs.
 /
 /arm-pmu
 /clock-controller@ff2b0000

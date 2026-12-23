@@ -1,12 +1,12 @@
 /*
- * u3lcd: initialise HY300 unit 3's LCD panel controller from Linux userland, exactly as unit 3's
+ * u3lcd: initialise the HY300 TXCZ board's LCD panel controller from Linux userland, exactly as its
  * own Android kernel does it. Nothing here touches storage.
  *
  *   u3lcd show     print the pins and the sequence (no pin is changed)
  *   u3lcd init     the vendor sequence: controller reset, 26 setting blocks, 2 extra blocks
  *   u3lcd on       one more block, 0x29 ("display on"): the vendor table has it, its code never sends it
  *
- * Decoded 27 Nov from unit 3's vendor kernel (Linux 4.19.232, built by txcz 26 Aug 2025; symbols
+ * Decoded from the board's vendor kernel (Linux 4.19.232, built by txcz 26 Aug 2025; symbols
  * from vmlinux-to-elf): TXCZ added the whole thing inline to panel_simple_probe (ffffff80086b9c38),
  * after drm_panel_add, unconditionally. The vendor tree names the three serial pins spi-sdi/scl/cs
  * but has no rockchip,cmd-type, so Rockchip's own SPI code never runs; the probe code drives them
@@ -22,14 +22,14 @@
  *   stb=1 (fan=1), stb=0; groups g = 0,1 (grp[g][0..4]): cl=0, cs=0, 10 us, bytes as above,
  *     10 us, cs=1, da=1, cl=1;
  *   da=0, cl=0, 100 ms, stb=1; (fan=1, 1.5 s, Lcd_power=1: the lamp, left to the caller).
- * End state matches Android's recovery (27 Nov, /sys/kernel/debug/gpio): cs hi, cl lo, da lo,
+ * End state matches Android's recovery (per /sys/kernel/debug/gpio): cs hi, cl lo, da lo,
  * stb hi, rst hi.
  *
  * Pins through /dev/mem: GPIO2 0xff260000 bits 1-3, GPIO3 0xff270000 bits 15 and 21 (data 0x00,
  * direction 0x04), read-modify-write of those bits only. GPIO3_B7 is the tree's power-enable hog
  * (left high by the kernel); this tool drops it low for the blocks as the vendor does and leaves it
  * high. The pin mux (GPIO function) comes from the tree (lcd_ctl_pins on the panel node).
- * Refuses on anything but unit 3's tree (compatible hy300,txcz-unit3): unit 2's GPIO3 bits differ.
+ * Refuses on anything but the TXCZ tree (compatible hy300,txcz-unit3): the Q2707 board's GPIO3 bits differ.
  */
 #include <fcntl.h>
 #include <stdint.h>
@@ -39,7 +39,7 @@
 #include <time.h>
 #include <unistd.h>
 
-/* Generated from unit 3's vendor kernel (vmlinux-to-elf of boot.img, Linux 4.19.232 txcz),
+/* Generated from the TXCZ board's vendor kernel (vmlinux-to-elf of boot.img, Linux 4.19.232 txcz),
  * LCD_REG_DEF @ffffff80093e42d8 sha256(27 rows x 84 bytes) = a210b001042629cd8b13c4f5fe6db899a9d762b47e5c5c2a667ba597441b98e0
  * LCD_Cont @ffffff80093e4bb8, LCD_REG_DEF_265 @ffffff80093e4bf0. Rows 0-25 are sent; row 26 (0x29,
  * display on) is in the table but the vendor code never sends it. */

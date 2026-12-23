@@ -1,5 +1,5 @@
 #!/bin/sh
-# Re-arm unit 3's no-laptop stick boot (28 Nov 2026). The signed txupdate.zip on the stick's FAT
+# Re-arm the stick boot. The signed txupdate.zip on the stick's FAT
 # partition (linux/usbinstall/hy300-stickboot.sh) renames itself txupdate-pending.zip just before it
 # restarts the projector into our Linux, so a restart that does not reach Linux leaves Android with
 # nothing to run (no Android -> recovery -> Android loop). This runs from hy300-desktop-start: once a

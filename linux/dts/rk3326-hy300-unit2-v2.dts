@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: (GPL-2.0+ OR MIT)
 /*
- * HY300 unit 2, bring-up v2: v1 plus the eMMC, for the full read-only backup.
+ * HY300 Q2707 board, bring-up v2: v1 plus the eMMC, for the full read-only backup.
  *
  * The eMMC runs in plain high-speed mode only (52 MHz, 8-bit): no HS200/HS400,
  * so no signal-voltage switching and no tuning. No supplies are described, so

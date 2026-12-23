@@ -8,7 +8,7 @@
 #   default           the TXCZ firmware's own `boot` header values (kernel 0x10008000, ramdisk 0x11000000,
 #                     second 0x10f00000, tags 0x10000100, os_version 0x18000167), read from a projector
 #   FIRST32MIB_DUMP   or a dump of a projector's first 32 MiB: its `boot` header at LBA 51200
-#   OUT.img           exactly 113,246,208 bytes = unit 3's `recovery` partition (LBA 133120..354303),
+#   OUT.img           exactly 113,246,208 bytes = the TXCZ board's `recovery` partition (LBA 133120..354303),
 #                     zero-padded to the partition's exact size
 #
 # Header v0, page 2048, no recovery_dtbo: U-Boot then applies no overlay and hands Linux the tree

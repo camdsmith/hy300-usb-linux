@@ -3,12 +3,12 @@
  * HY300 (RK3326), bring-up v7: v6 plus the display, for a first picture through the
  * projector.
  *
- * Path, from unit 2's own vendor tree (vendor-boot-20261124-225716.dtb, /panel and
+ * Path, from this board's own vendor tree (/panel and
  * /display-subsystem/route/route-lvds): VOPB -> the PX30 LVDS encoder (with the DSI D-PHY
  * in LVDS mode) -> an LVDS panel, bus-format 0x1011 (MEDIA_BUS_FMT_RGB888_1X7X4_SPWG =
  * vesa-24), 1280x720, 62 MHz, h 40/80/80, v 20/20/8, 217 x 136 mm. The vendor panel node is
  * "simple-panel" with rockchip,cmd-type "spi" but no init sequence in the tree; the stock
- * U-Boot sends the panel setup words from hard-coded tables instead (decoded 25 Nov, see
+ * U-Boot sends the panel setup words from hard-coded tables instead (decoded in
  * linux/initramfs/hy300panel.c), so here panel-lvds drives timing and enable, and
  * /bin/hy300panel does the reset pulse and the setup over the SPI pins (GPIO3_B3/B4/B7).
  *
@@ -16,10 +16,10 @@
  *   enable GPIO0_A5 active low (reads high now = panel off), reset GPIO3_C0 active low
  *   (driven by /bin/hy300panel, see below).
  * The lamp (vendor bl-gpios GPIO0_A4, flag active high; reads low now and the lamp is off,
- * which agrees) is a gpio-backlight NOT linked to the panel and without default-on, so the
+ * which agrees) is a gpio-backlight not linked to the panel and without default-on, so the
  * lamp stays off until it is switched on by hand: echo 1 > /sys/class/backlight/lamp/brightness
- * (only with the owner watching and the fan running; the fan hog comes from v5h).
- * The vendor's fan polarity flag was wrong (25 Nov), so the lamp's may be too: if the lamp
+ * (only with the fan running and someone watching; the fan hog comes from v5h).
+ * The vendor's fan polarity flag is wrong, so the lamp's may be too: if the lamp
  * lights at boot, the flag is inverted.
  */
 #include "rk3326-hy300-unit2-v6.dts"
@@ -43,7 +43,7 @@
 		height-mm = <136>;
 		enable-gpios = <&gpio0 RK_PA5 GPIO_ACTIVE_LOW>;
 		/* no reset-gpios: mainline panel-lvds would hold the reset asserted for ever
-		 * (25 Nov: the panel stayed dark). /bin/hy300panel pulses it and then sends the
+		 * (the panel then stays dark). /bin/hy300panel pulses it and then sends the
 		 * panel the setup words the stock U-Boot sends over the 3-wire SPI pins. */
 		pinctrl-names = "default";
 		pinctrl-0 = <&panel_pins>;

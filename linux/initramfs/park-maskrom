@@ -1,18 +1,18 @@
 #!/bin/sh
 # park-maskrom: reset straight into the BootROM's download mode (MaskROM).
-# Lamp off, and the laptop sees the board without anyone touching it.
+# Lamp off, and the host computer sees the board without anyone touching it.
 #
 # 0xEF08A53C = BOOT_BROM_DOWNLOAD, the value `rkdeveloptool rd 3` and U-Boot's
 # `rbrom` write to the boot-mode register (PMU GRF 0xff010200) before a reset.
-# sysrq 'b' restarts at once WITHOUT running the kernel's reboot notifiers;
+# sysrq 'b' restarts at once without running the kernel's reboot notifiers;
 # the reboot-mode notifier would otherwise overwrite the register with
-# BOOT_NORMAL (px30.dtsi mode-normal), i.e. boot Android (review #3, #5).
+# BOOT_NORMAL (px30.dtsi mode-normal), i.e. boot Android.
 #
-# Unit 3 (RK3326S, boot ROM 3.06), 27 Nov: after every park from a running Linux the next load died
-# (usbplug silent, or the stub's watchdog at 35 s: the stub RUNS, so the RAM works) until a mains
-# cycle; resets after the BL33 check or the usbplug (one core only) were clean. Keeping the RAM busy
-# did not help (07:59). What differs: Linux started cores 1-3 through BL31 (PSCI CPU_ON). So on
-# unit 3 those cores go down through BL31 first (PSCI CPU_OFF via CPU hotplug), then the reset.
+# TXCZ board (RK3326S, boot ROM 3.06): after every park from a running Linux the next load dies
+# (usbplug silent, or the stub's watchdog at 35 s: the stub runs, so the RAM works) until a mains
+# cycle; resets after the BL33 check or the usbplug (one core only) are clean. Keeping the RAM busy
+# does not help. What differs: Linux started cores 1-3 through BL31 (PSCI CPU_ON). So on
+# this board those cores go down through BL31 first (PSCI CPU_OFF via CPU hotplug), then the reset.
 sync
 if grep -q "hy300,txcz-unit3" /proc/device-tree/compatible 2>/dev/null; then
 	cpus-off > /dev/kmsg 2>/dev/null

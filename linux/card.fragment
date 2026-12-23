@@ -1,7 +1,7 @@
-# Card variant (25 Nov): applied AFTER mini.fragment. The kernel boots from the SD card
+# Card variant: applied after mini.fragment. The kernel boots from the SD card
 # (the boot ROM loads it), so the 7 MiB USB payload limit does not bind; MAX_IMAGE in
 # build.sh holds it to what the boot ROM was shown to load from a card.
-# A "semi-solid" base: filesystems for the card, USB networking to the laptop, and the
+# A fuller base: filesystems for the card, USB networking to the host computer, and the
 # syscalls an ordinary userland (beyond BusyBox) expects.
 
 # userland basics that tinyconfig drops
@@ -39,20 +39,19 @@ enable MSDOS_PARTITION
 enable EFI_PARTITION
 enable PARTITION_ADVANCED
 
-# USB networking to the laptop (NCM next to the ACM console; IPv6 link-local needs no setup)
+# USB networking to the host computer (NCM next to the ACM console; IPv6 link-local needs no setup)
 enable NET
 enable UNIX
 enable INET
 enable IPV6
 enable NETDEVICES
 enable USB_CONFIGFS_NCM
-# raw packet sockets: BusyBox udhcpd sends its offers through them (25 Nov: no reply without)
+# raw packet sockets: BusyBox udhcpd sends its offers through them (no reply without them)
 enable PACKET
 
-# command line: as mini, with NO session cap (hy300.cap=0; the owner, 26 Nov: the card should boot
-# to the desktop by itself, like an appliance). The fan is on from the tree at boot (seen
-# running for hours on 25 Nov) and init still parks the board in MaskROM at 80 C.
-# (25 Nov: a 4-hour cap, hy300.cap=14400, while the projector ran unattended.)
+# command line: as mini, with no session cap (hy300.cap=0): the card should boot
+# to the desktop by itself, like an appliance. The fan is on from the tree at boot (it has
+# run for hours that way) and init still parks the board in MaskROM at 80 C.
 set-str CMDLINE console=tty0 console=ttyAMA0 console=ttyS2,1500000n8 clk_ignore_unused pd_ignore_unused rdinit=/init loglevel=7 panic=5 cpuidle.off=1 hy300.cap=0 memtest=1
 
 # display (v7 tree): VOPB + IOMMU, LVDS encoder with the inno DSI D-PHY in LVDS mode,
@@ -68,7 +67,7 @@ enable ROCKCHIP_LVDS
 enable PHY_ROCKCHIP_INNO_DSIDPHY
 enable DRM_PANEL_LVDS
 enable DRM_FBDEV_EMULATION
-# /dev/fb0 for bin/fbplay (25 Nov: video streamed from the laptop)
+# /dev/fb0 for a framebuffer player (video streamed from the host computer)
 enable FB_DEVICE
 enable FRAMEBUFFER_CONSOLE
 enable LOGO
@@ -80,7 +79,7 @@ enable BACKLIGHT_GPIO
 # (fonts: left to the default, which builds FONT_8x8 and FONT_8x16 when FONTS is off;
 #  scripts/config upper-cases names, so "FONT_8x16" cannot be set or checked from here)
 
-# Debian userland with a Weston desktop in a chroot (25 Nov): input events for libinput,
+# Debian userland with a Weston desktop in a chroot: input events for libinput,
 # uinput (a virtual keyboard/mouse later), seccomp (sshd's sandbox)
 enable INPUT_EVDEV
 enable INPUT_MISC
@@ -88,7 +87,7 @@ enable INPUT_UINPUT
 enable SECCOMP
 enable SECCOMP_FILTER
 
-# 25 Nov: the full 1 GiB (second rank) is described from now on; a one-pattern memory test of
+# The trees describe the full 1 GiB (second rank); a one-pattern memory test of
 # all free RAM at every boot (memtest=1 on the command line) reserves and logs any bad area.
 enable MEMTEST
 
@@ -97,7 +96,7 @@ enable MEMTEST
 enable PM_DEVFREQ
 enable DRM_PANFROST
 
-# USB host as well as device (v9 tree, 25 Nov): hub, keyboard and mouse, USB Ethernet (the
+# USB host as well as device (v9 tree): hub, keyboard and mouse, USB Ethernet (the
 # common chips), USB sticks. init picks the role at boot.
 enable USB
 disable USB_DWC2_PERIPHERAL
@@ -123,7 +122,7 @@ enable NLS_UTF8
 enable PWRSEQ_SIMPLE
 enable REGULATOR_FIXED_VOLTAGE
 
-# Wi-Fi + Bluetooth (25 Nov): the module on unit 1's board answers on SDIO as 1ffe:6621 =
+# Wi-Fi + Bluetooth: the module answers on SDIO as 1ffe:6621 =
 # Seekwave SWT6621S (chip SV6160LITE). Out-of-tree GPL driver github.com/retro98boy/swt6621s
 # (three modules, built by linux/wifi/build-swt6621s.sh against this kernel), so: modules,
 # cfg80211, Bluetooth core, the firmware loader.

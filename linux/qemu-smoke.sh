@@ -6,7 +6,7 @@
 #   ALSO_WANT='kernel has no networking: ACM console only' \
 #       linux/qemu-smoke.sh out/linux-mini/Image out/linux-mini/qemu-smoke.log
 #
-# ALSO_WANT ('|'-separated) only ADDS required lines for a particular build; the
+# ALSO_WANT ('|'-separated) only adds required lines for a particular build; the
 # lines below are always required. MACHINE (default virt) picks QEMU's machine:
 # MACHINE=virt,virtualization=on starts the kernel at EL2, as BL31 does on the board.
 #
@@ -22,25 +22,25 @@ LIMIT=${LIMIT:-240}
 
 # QEMU_TEST=fallback: init sees hy300.qemutest=fallback in /chosen/bootargs (QEMU's
 # -append; the kernel's own command line is forced) and raises its cap to 300 s, so
-# the run ends on the no-USB path instead: code 1 (no UDC), Loader reboot at 120 s.
+# the run ends on the no-USB path instead: code 1 (no UDC), parked in MaskROM at 120 s.
 APPEND="console=ttyAMA0 rdinit=/init loglevel=7 panic=5 cpuidle.off=1"
 [ "${QEMU_TEST:-}" = fallback ] && APPEND="$APPEND hy300.qemutest=fallback"
 [ "${QEMU_TEST:-}" = desktop ] && APPEND="$APPEND hy300.qemutest=desktop"
-# stock / stockdesk (26 Nov): the VARIANT=stock kernel (hy300.boot=stock forced on its command line).
+# stock / stockdesk: the VARIANT=stock kernel (hy300.boot=stock forced on its command line).
 # stock: no stick under QEMU, so init must go back to Android (clear misc, sysrq reset).
 # stockdesk: the stand-in Debian tree of the desktop test, so the stock desktop path runs.
 [ "${QEMU_TEST:-}" = stockdesk ] && APPEND="$APPEND hy300.qemutest=desktop"
 [ "${QEMU_TEST:-}" = stock ] && APPEND="$APPEND hy300.qemutest=stock"
-# u3stick (27 Nov): the desk3 kernel as unit 3's vendor U-Boot starts it from `recovery`: U-Boot's
+# u3stick: the desk3 kernel as the TXCZ board's vendor U-Boot starts it from `recovery`: U-Boot's
 # androidboot.storagemedia= in /chosen/bootargs selects the stock profile, hy300.nobcb=1 is forced.
-# No stick under QEMU: init must STAY (log on the wall, nothing written), so the guest is stopped
-# after RUNFOR seconds instead of being expected to reset.
+# No stick under QEMU: init must restart into Android (nothing written). The guest is stopped
+# after RUNFOR seconds if it is still running.
 [ "${QEMU_TEST:-}" = u3stick ] && APPEND="$APPEND androidboot.storagemedia=emmc androidboot.mode=normal"
-# u2wrap (28 Nov): the desk3 kernel as unit 2's vendor U-Boot starts it from the SD card through
+# u2wrap: the desk3 kernel as the Q2707 board's vendor U-Boot starts it from the SD card through
 # wrap-dtb.py (our tree's /chosen says hy300.dtbwrap=1, no storagemedia): the desktop path with the
 # stand-in tree, standalone: no Loader preset, no session cap from the command line (QEMU's 90 s stays).
 [ "${QEMU_TEST:-}" = u2wrap ] && APPEND="$APPEND hy300.dtbwrap=1 hy300.qemutest=desktop"
-# u2wrapstick (28 Nov): unit 2's SD-card boot with the stick profile (storagemedia + dtbwrap): no stick and
+# u2wrapstick: the Q2707 board's SD-card boot with the stick profile (storagemedia + dtbwrap): no stick and
 # no card under QEMU, so: host mode, the short stick window, no card root to fall back to, then stay.
 [ "${QEMU_TEST:-}" = u2wrapstick ] && APPEND="$APPEND androidboot.storagemedia=usb hy300.dtbwrap=1"
 qemu-system-aarch64 -M "${MACHINE:-virt}" -cpu cortex-a53 -smp 4 -m 1024 -nographic -no-reboot \
@@ -69,15 +69,15 @@ also=()
 # path (park-maskrom: boot-mode register, then sysrq reset) before the 90 s
 # no-USB path. The forced kernel command line must be the one actually used.
 if [ "${QEMU_TEST:-}" = fallback ]; then
-	# 25 Nov: the no-USB path parks in MaskROM (sysrq reset), no longer a Loader reboot.
+	# The no-USB path parks in MaskROM (sysrq reset); it must not reboot into Loader.
 	wants=("session cap 300s (extend" "gadget not configured (code 1)" "parking in MaskROM at 120s after boot"
 		"sysrq: Resetting")
 	for bad in "session cap 300s reached" "Restarting system with command 'loader'"; do
 		grep -q "$bad" "$LOG" && { echo "FAIL  fallback run took another path: $bad"; fail=1; } || echo "PASS  absent: $bad"
 	done
 elif [ "${QEMU_TEST:-}" = desktop ]; then
-	# 26 Nov: the desktop path with a stand-in Debian tree: mounted, boot log kept, the one-boot
-	# usb-port file used and removed, desktop seen up, register to Loader, NO park for the missing
+	# The desktop path with a stand-in Debian tree: mounted, boot log kept, the one-boot
+	# usb-port file used and removed, desktop seen up, register to Loader, no park for the missing
 	# host; the run still ends by the (90 s) session cap.
 	wants=("Debian root mounted from qemu-test-tree" "usb-port 'device' for this boot only" "usb port mode: device"
 		"desktop starting" "desktop up (pids" "boot-mode register set to Loader" "usb-port.once gone: yes"
@@ -98,7 +98,7 @@ elif [ "${QEMU_TEST:-}" = stock ]; then
 		grep -q "$bad" "$LOG" && { echo "FAIL  stock run took a unit 2 path: $bad"; fail=1; } || echo "PASS  absent: $bad"
 	done
 elif [ "${QEMU_TEST:-}" = u3stick ]; then
-	# 29 Nov: no stick on the recovery route = back to Android (restart), no longer "stay on the wall".
+	# No stick on the recovery route = back to Android (restart), not "stay on the wall".
 	wants=("stock profile" "session cap 0: none" "USB socket set to HOST" "lamp left off for the stick prompt"
 		"USB stick root (label HY300LINUX): not found after 15s" "back to Android: no root filesystem on a USB stick" "sysrq: Resetting")
 	for bad in "held at BROM download" "UDC=" "parking in MaskROM" "boot-mode register set to Loader" "gadget" "staying, log on the wall" \
@@ -130,10 +130,10 @@ nodesk=("no Debian root" "usb port mode: auto")
 [ "${QEMU_TEST:-}" = u2wrapstick ] && nodesk=("no Debian root")
 common=("held at BROM download" "UDC=none")
 case "${QEMU_TEST:-}" in stock|stockdesk|u3stick|u2wrapstick) common=();; esac
-# CAP_TOKEN: the cap on the kernel's own command line (mini 240; card 0 since 26 Nov).
-# 26 Nov: the register is HELD at MaskROM until the console or the desktop works (no early
-# Loader preset since 25 Nov); no SD card under QEMU, so no Debian root and no desktop, which
-# must leave the old parking paths unchanged.
+# CAP_TOKEN: the cap on the kernel's own command line (mini 240; card 0).
+# The register is held at MaskROM until the console or the desktop works (no early
+# Loader preset); no SD card under QEMU, so no Debian root and no desktop, which
+# must leave the parking paths unchanged.
 for want in "init starting" ${common[@]+"${common[@]}"} "no /dev/watchdog" "evidence saved" \
 	"${CAP_TOKEN:-hy300.cap=240}" ${nodesk[@]+"${nodesk[@]}"} \
 	"${wants[@]}" ${also[@]+"${also[@]}"}; do

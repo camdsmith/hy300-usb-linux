@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
-# Build the HY300 (TXCZ board) no-laptop stick boot package (28-29 Nov 2026): the files that go on the stick's FAT
+# Build the HY300 (TXCZ board) stick boot package: the files that go on the stick's FAT
 # partition (HY300U3). Nothing here touches a disk or the projector.
 #
 #   linux/usbinstall/make-stickboot.sh OUTDIR RECOVERY_IMG
 #
 # RECOVERY_IMG: our kernel + the TXCZ tree as an Android boot image padded to the recovery partition
-# (linux/usbinstall/make-u3-recovery.sh). 29 Nov: generic: no serial number or recovery checksum of one
+# (linux/usbinstall/make-u3-recovery.sh). The package is generic: no serial number or recovery checksum of one
 # projector in the package; on first use it saves that projector's own recovery onto the stick.
 #
 # OUTDIR/stick/:

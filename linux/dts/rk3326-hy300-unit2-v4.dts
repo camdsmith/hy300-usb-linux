@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: (GPL-2.0+ OR MIT)
 /*
- * HY300 unit 2, bring-up v4: v2 (eMMC read-only) plus the SoC's temperature sensor, for
+ * HY300 Q2707 board, bring-up v4: v2 (eMMC read-only) plus the SoC's temperature sensor, for
  * sessions longer than a few minutes (the full backup).
  *
  * Why: on the MaskROM boot route nothing lights the lamp and nothing runs the fan (the

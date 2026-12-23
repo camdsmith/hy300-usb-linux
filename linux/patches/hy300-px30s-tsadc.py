@@ -3,13 +3,13 @@
 
     python3 -I hy300-px30s-tsadc.py /path/to/linux-6.18.x        exit 0 = patched (or already)
 
-Why (27 Nov 2026): HY300 unit 3 is an RK3326S (its U-Boot's PX30S fixup switches cpu0 from
+Why: the HY300 TXCZ board's chip is an RK3326S (its U-Boot's PX30S fixup switches cpu0 from
 cpu0-opp-table to px30s-cpu0-opp-table: shipped boot.img tree vs the live /sys/firmware/fdt).
 Mainline drives every px30 TSADC with the RK3326 recipe: GRF_SOC_CON2 channel invert, the "v3"
 control (Q_SEL), and the RK3328 code table (codes ~296..688 for -40..125 C). The S chip's
 TSADC gives 12-bit codes around 2800..3200, so mainline reads it as hotter than its whole
-table and the 120 C hardware shutdown fires at once: on unit 3 (minimal tree + tsadc, 27 Nov
-07:30) the board went dark and never came back on USB.
+table and the 120 C hardware shutdown fires at once: with the minimal tree + tsadc the
+board went dark and did not come back on USB.
 
 Rockchip's own kernel (rockchip-linux/kernel develop-4.19 and develop-5.10,
 drivers/thermal/rockchip_thermal.c, px30s_tsadc_data, selected by soc_is_px30s()):
@@ -23,7 +23,7 @@ drivers/thermal/rockchip_thermal.c, px30s_tsadc_data, selected by soc_is_px30s()
 Mainline has no linear mode, so the line is written out as a lookup table every 5 C from
 -40 to 125 C (mainline interpolates between entries; one code is ~0.37 C).
 
-Selected ONLY by the compatible "rockchip,px30s-tsadc" (unit 3's tree); every other px30 tree
+Selected only by the compatible "rockchip,px30s-tsadc" (the TXCZ tree); every other px30 tree
 keeps mainline's px30 data. Every edit must find its anchor exactly once, or the build stops.
 """
 import math

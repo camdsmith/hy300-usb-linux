@@ -16,7 +16,7 @@ sha256WithRSA) with a key from otacerts.zip.
 
 The HY300 RK3326 firmware trusts otacerts.zip/testkey.x509.pem (serial 92A528C773D7A141), which is
 the test key in Rockchip's Android SDK; its private key is public (FriendlyELEC's rk3399-android-8.1
-mirror, build/make/target/product/security/testkey.pk8). Checked 26 Nov 2026: same modulus.
+mirror, build/make/target/product/security/testkey.pk8). That key has the same modulus as the firmware's certificate.
 """
 import hashlib, io, os, struct, subprocess, sys, tempfile, time, zipfile
 

@@ -3,21 +3,21 @@
 
     python3 -I hy300-px30s-dsidphy.py /path/to/linux-6.18.x       exit 0 = patched (or already)
 
-27 Nov 10:20: ACTIVE. Setting the register at run time (devmem, LVDS already running) did not
+Setting the register at run time (devmem, LVDS already running) does not
 bring an image; Android runs with U-Boot's value in it and the LVDS link started in U-Boot's
-order, so the patch now reproduces both at link start: Rockchip's 4.19 kernel and U-Boot reset
-the LVDS digital logic FIRST (before mode select and PLL), mainline resets it last.
-10:35: the first version also kept mainline's late reset, which put the voltage register back
-to its default (read 0x0A after boot), so the S chip still started in mainline's order. Now the
-late reset is skipped for rockchip,px30s-dsi-dphy: reset first and only first, as Rockchip does.
+order, so the patch reproduces both at link start: Rockchip's 4.19 kernel and U-Boot reset
+the LVDS digital logic first (before mode select and PLL), mainline resets it last.
+Mainline's late reset also puts the voltage register back to its default (it reads 0x0A
+after boot), so the late reset is skipped for rockchip,px30s-dsi-dphy: reset first and
+only first, as Rockchip does.
 
-Why: unit 3 is an RK3326S. Rockchip's U-Boot (next-dev, drivers/video/drm/inno_video_combo_phy.c)
+Why: the TXCZ board's chip is an RK3326S. Rockchip's U-Boot (next-dev, drivers/video/drm/inno_video_combo_phy.c)
 gives the S chip the 2.5 GHz D-PHY description (soc_is_px30s()) and, in LVDS mode, calls
 inno_dsiphy_lvds_voltage_set(): LVDS part reg 0x04, bits 5:4 = VCOM, bits 7:6 = VOD, defaults
 "inno,lvds-vcom" 950 mV -> VCOM(2) and "inno,lvds-vod" 350 mV -> VOD(2), i.e. 0xA0 in bits 7:4.
 Its comment: the 1 GHz version (RK3326) "does not have voltage register", which is why mainline,
-written for the RK3326, never sets it. On unit 3 the panel is lit but shows nothing while the
-whole display pipeline is up (CRTC active, LVDS-1 enabled, GRF PD_VO_CON1 0x1840 = unit 1's).
+written for the RK3326, never sets it. Without it the TXCZ panel is lit but shows nothing while the
+whole display pipeline is up (CRTC active, LVDS-1 enabled, GRF PD_VO_CON1 0x1840, the same as on the Q2707 board).
 
 Adds compatible "rockchip,px30s-dsi-dphy" (mainline's own 2.5 GHz data, as used for the RK3568 and
 RV1126, + the S-chip LVDS start below); every other

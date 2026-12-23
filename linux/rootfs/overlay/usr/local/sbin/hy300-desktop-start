@@ -1,7 +1,7 @@
 #!/bin/sh
-# Started by the initramfs init (linux/initramfs/init) INSIDE this Debian tree via chroot.
+# Started by the initramfs init (linux/initramfs/init) inside this Debian tree via chroot.
 # Our init stays PID 1 (USB console, watchdog, session cap, temperature limit, fan), so this
-# only starts what the desktop needs: udev (device nodes and input), sshd (for the laptop
+# only starts what the desktop needs: udev (device nodes and input), sshd (for the host computer
 # over the USB link), then Weston on the panel through seatd. Logs go to /var/log/hy300/.
 export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 export HOME=/root
@@ -32,8 +32,8 @@ fi
   ip route | grep -q "^default" && [ -x /usr/sbin/ntpdate ] && ntpdate -b pool.ntp.org >> "$L/ntp.log" 2>&1 ) &
 # software rendering (pixman) until the GPU (Mali-G31, panfrost) is described; RDP too if
 # the TLS files are there (hy300-weston)
-# Which desktop: /etc/hy300/desktop-session = "xfce" (default since 25 Nov) or "weston".
-# 26 Nov: restarted if it exits (an appliance must not be left on a dead screen). Three quick
+# Which desktop: /etc/hy300/desktop-session = "xfce" (the default) or "weston".
+# Restarted if it exits (an appliance must not be left on a dead screen). Three quick
 # failures in a row (under 60 s each) and Xfce gives way to Weston; five and it stops trying.
 session() {
 	case "$(cat /etc/hy300/desktop-session 2>/dev/null)" in
@@ -42,7 +42,7 @@ session() {
 	   else /usr/local/sbin/hy300-weston; fi;;
 	esac
 }
-# 26 Nov: the lamp. The device tree keeps it off at boot (gpio-backlight GPIO0_A4, no default-on), so
+# The lamp. The device tree keeps it off at boot (gpio-backlight GPIO0_A4, no default-on), so
 # without this the desktop runs on a dark wall. Lit once a desktop has been up 5 s, only with the fan
 # line driven on and the SoC under 70 C; off above 75 C, on again below 65 C. Our init's hard limit
 # (80 C: park in MaskROM, which drops every line) is unchanged. /etc/hy300/lamp = "off" keeps it off.
@@ -69,7 +69,7 @@ lamp() {
 	done
 }
 lamp >> "$L/lamp.log" 2>&1 &
-# 28 Nov: unit 3's no-laptop stick boot disarms its package before restarting into Linux; a desktop
+# The stick boot disarms its package before restarting into Linux; a desktop
 # that stays up 60 s re-arms it (hy300-stickboot-rearm).
 [ -x /usr/local/sbin/hy300-stickboot-rearm ] && /usr/local/sbin/hy300-stickboot-rearm >> "$L/stickboot-rearm.log" 2>&1 &
 quick=0

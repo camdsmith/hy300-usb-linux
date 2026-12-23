@@ -1,10 +1,10 @@
 /*
- * kexecboot: start a second Linux kernel from this one (kexec_file_load), units 3 and 2 only.
+ * kexecboot: start a second Linux kernel from this one (kexec_file_load), on the two known boards only.
  *
  *   kexecboot IMAGE [DTB]      load the arm64 Image IMAGE and jump to it (no return on success)
  *   kexecboot -n IMAGE [DTB]   load and check only, then unload (nothing is started)
  *
- * HY300 unit 3 desktop route, 27 Nov 2026. The boot ROM loads at most ~7 MiB over USB, too small
+ * The desktop route over USB: the boot ROM loads at most ~7 MiB over USB, too small
  * for the desktop kernel (display + USB network + ext4 + NBD). So the small mininet kernel is
  * loaded from MaskROM as before, receives the desktop kernel over the USB network into RAM, and
  * this tool starts it. Nothing is written to any storage.
@@ -12,14 +12,14 @@
  * The new kernel gets this kernel's own device tree (kexec_file_load on arm64 copies the boot
  * FDT and refreshes /chosen) and its built-in initramfs and command line (CMDLINE_FORCE), so no
  * initrd and an empty command line are passed. CPUs 1-3 are stopped through PSCI by the kernel.
- * DTB (27 Nov): a device tree for the new kernel instead, passed in the initrd slot, which the
+ * DTB: a device tree for the new kernel instead, passed in the initrd slot, which the
  * running kernel uses as the base tree (linux/patches/hy300-kexec-dtb.py). Refused unless the
  * running kernel's command line has hy300.kexecdtb=1 (desk3 builds with that patch), so an
  * unpatched kernel never receives a tree it would take for an initrd.
  *
- * Refuses unless: the running tree is unit 3's (compatible hy300,txcz-unit3) or, since 28 Nov, unit
- * 2's (hy300,q2707-unit2, the locked-eMMC board); IMAGE is a regular file of 1..64 MiB carrying the
- * arm64 Image magic "ARM\x64" at offset 0x38; a DTB must carry the SAME board compatible as the
+ * Refuses unless: the running tree is the TXCZ board's (compatible hy300,txcz-unit3) or the Q2707
+ * board's (hy300,q2707-unit2); IMAGE is a regular file of 1..64 MiB carrying the
+ * arm64 Image magic "ARM\x64" at offset 0x38; a DTB must carry the same board compatible as the
  * running tree (one board's tree never reaches the other: their pins differ).
  */
 #include <fcntl.h>

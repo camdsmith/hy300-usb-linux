@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: (GPL-2.0+ OR MIT)
 /*
- * HY300 projector, unit 2 (RK3326, board Q2707_V10_20251115): bring-up v1.
+ * HY300 projector, Q2707 board (RK3326, Q2707_V10_20251115): bring-up v1.
  *
  * Do-no-harm device tree for the first mainline boots, loaded from RAM by the
  * factory U-Boot's fastboot. It describes as little as possible, on purpose:
@@ -19,7 +19,7 @@
  *   - 0x08300000 + 128 KiB is reserved no-map: U-Boot loads the vendor kernel
  *     device tree there at start-up, and Linux copies it out of RAM.
  *
- * Every property above is asserted by linux/check_dtb.sh, which also fails
+ * Every property above is asserted by linux/check_dtb.py, which also fails
  * the build if any node outside its allowlist is enabled.
  */
 
@@ -119,7 +119,7 @@
 
 &u2phy {
 	/* px30.dtsi re-parents the CRU's USB480M mux to this PHY at probe; keep what the
-	 * bootloader set instead (review #6). U-Boot's fastboot/rockusb ran on this PHY. */
+	 * bootloader set instead. U-Boot's fastboot/rockusb ran on this PHY. */
 	/delete-property/ assigned-clocks;
 	/delete-property/ assigned-clock-parents;
 	status = "okay";

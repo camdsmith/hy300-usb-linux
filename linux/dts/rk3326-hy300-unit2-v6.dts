@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: (GPL-2.0+ OR MIT)
 /*
- * HY300 (RK3326), bring-up v6: v5h (fan on) plus the microSD slot the owner fitted on 25 Nov.
+ * HY300 (RK3326), bring-up v6: v5h (fan on) plus a hand-fitted microSD slot.
  *
  * First test of a hand-fitted socket, so everything is the slow, simple case:
  *  - one data line (DAT0) only: bus4 would also mux DAT2/DAT3, which the SoC can force to

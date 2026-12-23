@@ -1,7 +1,7 @@
 #!/bin/sh
 # cpus-off: take CPUs 3, 2, 1 down through BL31 (PSCI CPU_OFF, via CPU hotplug) and say what is
-# still online. Unit 3 (27 Nov): resets after Linux had cores 1-3 running left the next load dead
-# until a mains cycle; this is the test of whether taking them down first makes the reset clean.
+# still online. On the TXCZ board a reset after Linux has had cores 1-3 running leaves the next load
+# dead until a mains cycle; park-maskrom and rebootto take them down first for that reason.
 for c in 3 2 1; do
 	f=/sys/devices/system/cpu/cpu$c/online
 	[ -w "$f" ] && echo 0 > "$f"

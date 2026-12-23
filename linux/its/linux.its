@@ -1,5 +1,5 @@
 /*
- * FIT for HY300 unit 2, sent over fastboot (`download` + `boot`) and run by the
+ * FIT for the HY300 Q2707 board, sent over fastboot (`download` + `boot`) and run by the
  * factory U-Boot's `bootm` from RAM.
  *
  * Addresses, chosen against the factory U-Boot (rk3326 next-dev):

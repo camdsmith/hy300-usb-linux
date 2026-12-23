@@ -1,16 +1,16 @@
 // SPDX-License-Identifier: (GPL-2.0+ OR MIT)
 /*
- * HY300 unit 3 (RK3326, TXCZ board): the SD CARD route (27 Nov 2026).
+ * HY300 TXCZ board (RK3326): the SD card route.
  *
- * Unit 3's boot ROM tries the SD card before its eMMC: on 26 Nov, unit 1's boot card in the slot
- * gave MaskROM at every power-on instead of Android (its DDR init is rkbin's, which does not
- * work on unit 3). So a card carrying unit 3's OWN DDR init and our payload (stub + BL31 +
- * kernel + this tree) starts Linux with unit 3's eMMC untouched; card out = Android, exactly
- * as on unit 2.
+ * This board's boot ROM tries the SD card before its eMMC: a boot card made for a Q2707 board
+ * gives MaskROM at every power-on instead of Android (its DDR init is rkbin's, which does not
+ * work on this board). So a card carrying this board's own DDR init and our payload (stub + BL31 +
+ * kernel + this tree) starts Linux with the eMMC untouched; card out = Android, exactly
+ * as on the Q2707 board.
  *
  * = rk3326-hy300-unit3.dts + the SD slot. Vendor tree: bus width 4, card and IO supplies are
  * fixed, always-on 3.3 V regulators (no power switch, no GPIO), card detect GPIO0_A3. Set up
- * here the way unit 2's card tree (v12) has it: 4 bits, 50 MHz, 3.3 V only, no card detect
+ * here the way the Q2707 card tree (v12) has it: 4 bits, 50 MHz, 3.3 V only, no card detect
  * (the card is the boot medium; it is there or nothing runs), no write protect.
  * The card carries the Debian root: GPT partition "userdata" (init's find_rootdev).
  * GPIO1_D2/D3 are shared with UART2 m0: the SD mux wins; UART2 stays on without pins.

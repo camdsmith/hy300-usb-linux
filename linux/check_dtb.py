@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Check the compiled HY300 unit 2 device tree before it can reach the projector.
+"""Check a compiled HY300 (Q2707 board) device tree before it can reach the projector.
 
     python3 -I check_dtb.py DTB [ALLOWLIST] [--print-enabled]
 
@@ -94,7 +94,7 @@ def main():
     else:
         bad.append("no allowlist given")
     if "--allowlist-only" in sys.argv:
-        # unit 3 and other boards: every check below is a unit 2 fact (pins, timings, reservations)
+        # the TXCZ board and others: every check below is a Q2707 fact (pins, timings, reservations)
         for m in bad:
             print("FAIL", m)
         print("allowlist check: %s (%d enabled nodes)" % ("FAILED" if bad else "OK", len(en)))
@@ -115,7 +115,7 @@ def main():
     v6 = "--stage=v6" in sys.argv or v7
     v5 = "--stage=v5" in sys.argv or v6
     v4 = "--stage=v4" in sys.argv or v5
-    # No enabled node may change a clock at probe (review #6). One exception, v4 only: the
+    # No enabled node may change a clock at probe. One exception, v4 only: the
     # temperature sensor sets its own conversion clock (SCLK_TSADC, 50 kHz: a divider of its
     # own, no PLL or bus clock), checked further down.
     for p, props in nodes.items():
@@ -127,7 +127,7 @@ def main():
     for p in find("serial@ff160000"):
         need("pinctrl-0" not in nodes[p], p + " still has pinctrl-0")
         if "--no-uart" in sys.argv:
-            # NOUART=1 (make-linux-loader.sh): the serial console must NOT come up
+            # NOUART=1 (make-linux-loader.sh): the serial console must not come up
             need(not enabled(nodes, p), p + " (uart2) is enabled, but --no-uart was given")
         else:
             need(enabled(nodes, p), p + " (uart2) is not enabled")
@@ -174,8 +174,8 @@ def main():
             bw = nodes[p].get("bus-width")
             need(bw is not None and struct.unpack(">I", bw)[0] in (1, 4), p + " bus-width must be 1 or 4")
     if v7:
-        # v7 = v6 + the display: VOPB -> LVDS (D-PHY) -> panel-lvds with unit 2's own timings;
-        # the lamp is a gpio-backlight on GPIO0_A4 that the panel does NOT reference and that
+        # v7 = v6 + the display: VOPB -> LVDS (D-PHY) -> panel-lvds with the Q2707 panel's own timings;
+        # the lamp is a gpio-backlight on GPIO0_A4 that the panel does not reference and that
         # has no default-on, so nothing lights it at boot.
         ph = {}
         for p, props in nodes.items():
@@ -218,7 +218,7 @@ def main():
             need(prop not in nodes.get(g, {}), "%s must not have %s (no voltage control here)" % (g, prop))
     if v10:
         # v10 = v9 + the Wi-Fi module's SDIO bus: 3.3 V only, no UHS, at most 50 MHz; its power is
-        # ONE gpio switch (GPIO0_A1, a fixed regulator that sets no voltage) and WL_REG_ON
+        # one gpio switch (GPIO0_A1, a fixed regulator that sets no voltage) and WL_REG_ON
         # (GPIO0_A2 through mmc-pwrseq-simple). The only regulator in the whole tree is that one.
         ph = {}
         for p, props in nodes.items():

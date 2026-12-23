@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: (GPL-2.0+ OR MIT)
 /*
- * HY300 (RK3326), v5c: v5h (fan on, no SD host) plus a STATIC test of the SD clock line.
+ * HY300 (RK3326), v5c: v5h (fan on, no SD host) plus a static test of the SD clock line.
  *
- * 25 Nov: with supply, CMD and DAT0 proven at the socket and two sockets tried, neither
+ * With supply, CMD and DAT0 proven at the socket and two sockets tried, neither
  * the boot ROM nor our Linux gets a card to answer. The clock tail read a floating ~1 V in
  * MaskROM and ~0.1 V under Linux: neither proves the SoC pin reaches it. Here the SD host
- * stays off, the SoC's SD clock pin (GPIO1_D6) is muxed as a plain GPIO and held HIGH for
+ * stays off, the SoC's SD clock pin (GPIO1_D6) is muxed as a plain GPIO and held high for
  * the whole session, so a meter on socket tail 5 reads about 3.3 V if, and only if, the
  * line is connected. One pin, driven to the level the pin's own I/O bank uses.
  */

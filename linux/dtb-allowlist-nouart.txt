@@ -1,11 +1,11 @@
 # Device-tree nodes the v1 tree may enable with NOUART=1 (maskrom-boot/make-linux-loader.sh):
 # dtb-allowlist.txt without /serial@ff160000. The kernel's built-in command line names
 # ttyS2 as a console; with the port's node disabled that console never registers, so the
-# kernel never waits on a serial transmitter nobody set up (24 Nov 21:30 hypothesis for the
-# silent 33 s: 10 ms per character, interrupts off, the whole boot log).
+# kernel never waits on a serial transmitter nobody set up (a suspected cause of a
+# silent 33 s hang: 10 ms per character, interrupts off, the whole boot log).
 # The v1 list's own notes:
 # Device-tree nodes the v1 tree may enable (anything else fails the build).
-# Reviewed 2026-11-23: needed ones plus inert ones with nothing to bind them
+# The list: needed ones plus inert ones with nothing to bind them
 # (idle-states and OPP tables no CPU refers to, QoS syscons, fixed clocks,
 # perf counters, the SoC timer). No PMIC, I2C, MMC, VOP, GPU or DMA.
 /

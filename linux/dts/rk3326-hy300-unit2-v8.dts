@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: (GPL-2.0+ OR MIT)
 /*
  * HY300 (RK3326), bring-up v8: v7 plus the GPU (Mali-G31 MP2, mainline panfrost) for the
- * desktop (the owner, 25 Nov: Weston works but is drawn by the CPU).
+ * desktop (without it Weston works but is drawn by the CPU).
  *
  * No voltage regulator is described for the logic rail, so the GPU must never be clocked
  * above what it boots with: the operating-point table is deleted (panfrost then runs without
- * devfreq), and nothing sets its clock. 25 Nov: clk_gpu boots at 256 MHz (GPLL 768 / 3), between
+ * devfreq), and nothing sets its clock. clk_gpu boots at 256 MHz (GPLL 768 / 3), between
  * px30.dtsi's 200 MHz @ 0.95 V and 300 MHz @ 0.975 V points.
  */
 #include "rk3326-hy300-unit2-v7.dts"

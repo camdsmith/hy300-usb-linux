@@ -1,31 +1,31 @@
 // SPDX-License-Identifier: (GPL-2.0+ OR MIT)
 /*
- * HY300 projector, unit 3 (RK3326, TXCZ board; stock U-Boot "2017.09-g368d94f #txcz",
- * Aug 2025): v1. Written at the desk from unit 3's own vendor tree (read at runtime from
- * its stock recovery, 26 Nov) and its U-Boot binary.
- * Booted on hardware (Nov 2026): desktop, panel, lamp, fan, USB host, Wi-Fi, Bluetooth.
+ * HY300 projector, TXCZ board (RK3326; stock U-Boot "2017.09-g368d94f #txcz",
+ * Aug 2025). Written from the board's own vendor tree (read at runtime from
+ * its stock recovery) and its U-Boot binary.
+ * Works on hardware: desktop, panel, lamp, fan, USB host, Wi-Fi, Bluetooth.
  *
  * Boot route (static analysis of the vendor U-Boot): the stock
  * U-Boot boots an Android boot image (header v0) from `recovery`; this DTB sits raw in its
- * `second` section. It becomes U-BOOT'S OWN live device tree (CONFIG_USING_KERNEL_DTB)
+ * `second` section. It becomes U-Boot's own live device tree (CONFIG_USING_KERNEL_DTB)
  * before the kernel is read from the eMMC, and then goes to Linux after U-Boot rewrites
  * /memory, /chosen, /serial-number and the MAC. So:
  *   - the eMMC, CRU/PMUCRU, GRF/PMUGRF, pinctrl and GPIO nodes are px30.dtsi's, with the
  *     compatibles the vendor U-Boot matches; none is deleted;
  *   - no reserved-memory: U-Boot puts the kernel at 0x00280000, this tree at 0x08300000 and
  *     the ramdisk at 0x0a200000, and checks reserved-memory against its own regions;
- *   - mmc aliases are the vendor tree's own (U-Boot sees the same alias table as today);
+ *   - mmc aliases are the vendor tree's own (U-Boot sees the alias table it already uses);
  *   - nothing here is a driver the vendor U-Boot has (no pwm-backlight, no regulator, no
  *     PMIC, no "simple-panel", no display route), so U-Boot drives no pin from this tree.
  *
- * Do no harm, as on unit 2: no PMIC, no regulator, no io-domains, no cpufreq/OPP, no cpuidle;
+ * Do no harm, as on the Q2707 trees: no PMIC, no regulator, no io-domains, no cpufreq/OPP, no cpuidle;
  * the clock controllers keep what the bootloader set (assigned-clocks removed). The CPU
  * supply (vdd_arm, a PWM regulator on PWM0 = GPIO0_B7) and PWM0 are never touched.
  *
  * GPIOs this tree drives (each one as the vendor tree / vendor U-Boot uses it):
- *   GPIO0_B3 fan     hog, output HIGH = fan ON (vendor gpio-leds "Fan_h", active high,
+ *   GPIO0_B3 fan     hog, output high = fan on (vendor gpio-leds "Fan_h", active high,
  *                    default-state on; stock U-Boot drives it low in standby)
- *   GPIO3_B3 lamp    gpio-backlight "lamp": HIGH = on, driven LOW = off at probe (vendor
+ *   GPIO3_B3 lamp    gpio-backlight "lamp": high = on, driven low = off at probe (vendor
  *                    gpio-leds "Lcd_power"; stock U-Boot's "led-gpios"; the vendor settings
  *                    app switches it together with the fan). The vendor's pwm-backlight
  *                    node has no pwms at all (it cannot probe), so the lamp is this GPIO.
@@ -34,11 +34,11 @@
  *   GPIO3_A4 red     LED, active high, off
  *   GPIO3_B5 green   LED, active low, off
  *   GPIO0_C0 IR      input only (gpio-ir-receiver; the vendor's PWM1 capture pin)
- * Panel reset GPIO3_C6 (active low) is NOT in the tree: mainline panel-lvds would hold it
- * asserted for ever (unit 2, 25 Nov). A userspace tool pulses it (notes, "Panel").
+ * Panel reset GPIO3_C6 (active low) is not in the tree: mainline panel-lvds would hold it
+ * asserted for ever. init pulses it once the panel is enabled.
  *
  * init keys its eMMC read-only marking on the words "eMMC read-only" in the model; this
- * model does not carry them; init marks the eMMC read-only on unit 3 by its compatible instead.
+ * model does not carry them; init marks the eMMC read-only on this board by its compatible instead.
  */
 
 /dts-v1/;
@@ -66,7 +66,7 @@
 
 	/*
 	 * 1 GiB. U-Boot rewrites this from its DRAM banks. The value here is what it wrote on
-	 * unit 3 under stock Android (two banks: ATF below 0x200000 and OP-TEE at 0x08400000 +
+	 * this board under stock Android (two banks: ATF below 0x200000 and OP-TEE at 0x08400000 +
 	 * 8 MiB left out), so even without the fixup Linux would not use those regions.
 	 */
 	memory@200000 {
@@ -85,9 +85,9 @@
 
 	/*
 	 * The lamp (LED light source). No label and no reference on purpose: gpio-backlight
-	 * starts OFF only when the node has no phandle and no default-on (with a phandle it
-	 * would keep whatever level the pin reads). It probes with brightness 1 and power OFF.
-	 * On by hand only, with the fan running (as on unit 2):
+	 * starts off only when the node has no phandle and no default-on (with a phandle it
+	 * would keep whatever level the pin reads). It probes with brightness 1 and power off.
+	 * On by hand only, with the fan running (as on the Q2707 board):
 	 *   echo 0 > /sys/class/backlight/lamp/bl_power     # lamp on
 	 *   echo 4 > /sys/class/backlight/lamp/bl_power     # lamp off
 	 */
@@ -119,11 +119,11 @@
 	 * Vendor /panel: "samsung,lsl070nl01", "simple-panel" (Rockchip's EVB entry), LVDS
 	 * bus-format 0x1011 (= vesa-24), 1024x600, 40.26 MHz; the same mode the stock U-Boot
 	 * recorded in /display-subsystem/route/route-lvds (1024x600, 40260 kHz, sync ends 1064 /
-	 * 612). No rockchip,cmd-type and no init sequence in the tree, and unit 3's U-Boot has
-	 * no hard-coded panel words (unit 2's had). BUT unit 3's vendor KERNEL sends 26 command
+	 * 612). No rockchip,cmd-type and no init sequence in the tree, and this board's U-Boot has
+	 * no hard-coded panel words (the Q2707 board's has). But its vendor kernel sends 26 command
 	 * blocks to the panel controller (sleep out, gamma ...) from code TXCZ added to
 	 * panel_simple_probe, over GPIO2_A1/A2/A3 (cs/clock/data) with GPIO3_C5 (controller reset)
-	 * and GPIO3_B7 (strobe) (27 Nov). Without them the panel stays dark. /bin/u3lcd replays that
+	 * and GPIO3_B7 (strobe). Without them the panel stays dark. /bin/u3lcd replays that
 	 * sequence; this tree only muxes those four pins to GPIO (lcd_ctl_pins; B7 is the hog's).
 	 * The vendor tree gives no width-mm/height-mm (the binding wants them; DRM then reports 0 mm).
 	 * Not linked to the lamp: a modeset must never light it.
@@ -140,14 +140,14 @@
 		compatible = "hy300,txcz-lvds-1024x600", "panel-lvds";
 		data-mapping = "vesa-24";
 		/* Required by Linux 6.18's panel-lvds (of_get_drm_panel_display_mode fails with -EINVAL
-		 * without them: unit 3, 27 Nov 08:37). Only DPI depends on them; the vendor tree has none,
+		 * without them). Only DPI depends on them; the vendor tree has none,
 		 * so these are its placeholder panel's (Samsung LSL070NL01, 7", 154.2 x 85.9 mm). */
 		width-mm = <154>;
 		height-mm = <86>;
 		enable-gpios = <&gpio3 RK_PC7 GPIO_ACTIVE_HIGH>;
-		/* No reset-gpios: mainline panel-lvds asserts it and never releases it (unit 2, 25 Nov).
+		/* No reset-gpios: mainline panel-lvds asserts it and never releases it.
 		 * GPIO3_C6 is only muxed to GPIO here; init pulses it (low 150 ms, then high) once the
-		 * panel is enabled, as unit 3's own U-Boot does in its panel prepare. */
+		 * panel is enabled, as the board's own U-Boot does in its panel prepare. */
 		pinctrl-names = "default";
 		pinctrl-0 = <&panel_enable_pin &panel_reset_pin &lcd_ctl_pins>;
 
@@ -176,13 +176,13 @@
 };
 
 /*
- * 27 Nov: the Wi-Fi/Bluetooth module's SDIO bus, so the chip can be identified (unit 3's vendor
+ * The Wi-Fi/Bluetooth module's SDIO bus, so the chip can be identified (this board's vendor
  * tree says AP6330, but its Bluetooth settings say Realtek: the SDIO ID decides). From the vendor
  * tree: SDIO ff380000, 4-bit; /sdio-pwrseq = mmc-pwrseq-simple, reset GPIO0_A2 active low
- * (WL_REG_ON), post-power-on 300 ms; NO supply switch and NO reference clock (its rfkill driver:
- * "ref_wifi_clk not found"). As on unit 2: 25 MHz, high speed, no UHS, no 1.8 V switching.
- * 13:29: 4-bit gave CRC errors (-84) on every data read (chip ID read fails), with mainline's pin
- * settings and with the vendor's (pull-up, 8 mA). 13:30: 1-BIT works: SV6160LITE identified, wlan0,
+ * (WL_REG_ON), post-power-on 300 ms; no supply switch and no reference clock (its rfkill driver:
+ * "ref_wifi_clk not found"). As on the Q2707 board: 25 MHz, high speed, no UHS, no 1.8 V switching.
+ * 4-bit gives CRC errors (-84) on every data read (the chip ID read fails), with mainline's pin
+ * settings and with the vendor's (pull-up, 8 mA). 1-bit works: SV6160LITE identified, wlan0,
  * 44 networks in a scan, Bluetooth answers (chip 0x5302). So 1-bit, with the vendor's pin settings
  * (the tested combination). A data line DAT1..3 or the 4-bit switch is the open question.
  */
@@ -233,7 +233,7 @@
 	/delete-property/ cpu-idle-states;
 };
 
-/* Always-on in px30.dtsi; not needed (as on unit 2). */
+/* Always-on in px30.dtsi; not needed (as on the Q2707 board). */
 &vpu {
 	status = "disabled";
 };
@@ -290,15 +290,15 @@
  * SoC temperature (init's thermal_zone0 limit). Over-temperature resets through the CRU
  * (mode 0).
  *
- * 27 Nov: unit 3 is an RK3326S (its U-Boot's PX30S fixup moves cpu0 to px30s-cpu0-opp-table).
+ * This board's chip is an RK3326S (its U-Boot's PX30S fixup moves cpu0 to px30s-cpu0-opp-table).
  * With mainline's px30 TSADC recipe the S chip's 12-bit codes (~2864 at 25 C) read as hotter
- * than the whole RK3328 table, the 120 C shutdown fired at once, and the board went dark for
- * good (u3btsa, 07:30; very likely last night's install too). "rockchip,px30s-tsadc" is our
+ * than the whole RK3328 table, the 120 C shutdown fires at once, and the board goes dark and
+ * stays dark. "rockchip,px30s-tsadc" is our
  * kernel patch (linux/patches/hy300-px30s-tsadc.py): Rockchip's own S-chip recipe.
  *
  * GPIO0_A6 (the TSADC shutdown pin): px30.dtsi's "default" state muxes it to the shutdown
- * OUTPUT; unit 3's own kernel selects its plain-GPIO state in CRU mode. Deleting the states (as
- * before) left the pin as reset left it, and the dead boards say a trip reached the power chip.
+ * output; the vendor kernel selects its plain-GPIO state in CRU mode. Deleting the states
+ * leaves the pin as reset left it, and the boards that went dark suggest a trip then reaches the power chip.
  * So every state here is the plain GPIO one: a trip can only reset the SoC, never cut power.
  */
 &tsadc {
@@ -320,11 +320,11 @@
 
 /*
  * USB: the one socket is the OTG controller (vendor: dr_mode "otg", VBUS from an always-on
- * board rail with no switch). Dual role through the role switch, starting as HOST for the
+ * board rail with no switch). Dual role through the role switch, starting as host for the
  * USB stick that holds the root filesystem.
  */
 /*
- * 27 Nov: unit 3 is an RK3326S. Its DSI/LVDS D-PHY is started the way Rockchip's U-Boot and 4.19
+ * This board's chip is an RK3326S. Its DSI/LVDS D-PHY is started the way Rockchip's U-Boot and 4.19
  * kernel do it on the S chip (linux/patches/hy300-px30s-dsidphy.py): LVDS logic reset first, and
  * U-Boot's LVDS voltage (VCOM 950 mV / VOD 350 mV), which Android keeps.
  */
@@ -380,7 +380,7 @@
 /*
  * The fan: vendor gpio-leds "Fan_h" = GPIO0_B3, flag active high, default-state "on", and
  * the vendor settings app writes 1 to run it, 0 to stop it; the stock U-Boot drives it low
- * while the projector waits in standby. So ON = pin HIGH. Driven when gpio0 probes, before
+ * while the projector waits in standby. So on = pin high. Driven when gpio0 probes, before
  * anything can light the lamp, and never released.
  */
 &gpio0 {
@@ -392,8 +392,8 @@
 	};
 
 	/*
-	 * 27 Nov 08:40: with only the fan line high (RAM boot, no vendor U-Boot) the fan did NOT run
-	 * (the owner, by ear). Unit 3's own U-Boot raises GPIO0_B2 ("a-gpios": 0 in standby, 1 once on)
+	 * With only the fan line high (RAM boot, no vendor U-Boot) the fan does not run.
+	 * The board's own U-Boot raises GPIO0_B2 ("a-gpios": 0 in standby, 1 once on)
 	 * and GPIO3_B7 ("enable-gpios": 0 in standby, 1 100 ms after power-on) at every power-on,
 	 * and the vendor kernel never touches either, so under Android both are high while it runs.
 	 * Held high here the same way: they look like the peripheral power enables (fan, lamp, panel).
@@ -406,10 +406,10 @@
 	};
 
 	/*
-	 * 27 Nov 09:32: the fan and the light engine came on only with Android's whole start-up set
+	 * The fan and the light engine come on only with Android's whole start-up set
 	 * high (vendor gpio-leds, all default-state "on"): Fan_h B3, SPK_CRL C1 and HDMI_EN GPIO3_A7,
 	 * plus the U-Boot enables B2 / GPIO3_B7, then Lcd_power GPIO3_B3 (our "lamp"). With C1 and A7
-	 * low, Lcd_power gave nothing (09:23). Held high from boot, as Android does.
+	 * low, Lcd_power gives nothing. Held high from boot, as Android does.
 	 */
 	spk-crl-hog {
 		gpio-hog;

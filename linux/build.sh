@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Build the HY300 unit 2 kernel, device tree and FIT. Runs INSIDE the container
+# Build one HY300 kernel variant, the device trees and the FIT. Runs inside the container
 # (see linux/build-docker.sh): /src = this repo's linux/ (read-only), /build = work dir.
 #
 #   VARIANT=v1 (default)  arm64 defconfig + kernel.fragment       -> out/linux-v1
@@ -7,7 +7,7 @@
 #                         for the MaskROM second-stage payload     -> out/linux-mini
 #
 # Every step that could hand the projector something wrong is a hard stop:
-#   - kernel tarball signature must be good AND made by the pinned stable key;
+#   - kernel tarball signature must be good and made by the pinned stable key;
 #   - every fragment line must survive olddefconfig;
 #   - the device tree must pass check_dtb.py against dtb-allowlist.txt;
 #   - the kernel must end below 0x08300000 (U-Boot's live tree);
@@ -26,7 +26,7 @@ v1) BASECONFIG=defconfig; FRAGMENT=kernel.fragment; FIT=linux;;
 mini) BASECONFIG=tinyconfig; FRAGMENT=mini.fragment; FIT=linux-mini; MAX_IMAGE=7340032;;
 mininet) BASECONFIG=tinyconfig; FRAGMENT=mini.fragment; FRAGMENT2=mininet.fragment; FIT=linux-mininet; MAX_IMAGE=7340032;;
 # card: mini + card.fragment. Boots from the SD card; 15 MiB until the boot ROM's own limit
-# for a card is measured (6.3 MB shown to load, 25 Nov).
+# for a card is measured (6.3 MB is known to load).
 card) BASECONFIG=tinyconfig; FRAGMENT=mini.fragment; FRAGMENT2=card.fragment; FIT=linux-card; MAX_IMAGE=15728640;;
 # stock: card + stock.fragment. Booted by the vendor U-Boot from `recovery` (RELOCATABLE, hy300.boot=stock).
 stock) BASECONFIG=tinyconfig; FRAGMENT=mini.fragment; FRAGMENT2=card.fragment; FRAGMENT3=stock.fragment; FIT=linux-stock; MAX_IMAGE=15728640;;
@@ -66,7 +66,7 @@ echo "good signature from $fpr; tarball sha256 $(sha256sum "linux-$KVER.tar.xz" 
 [ -d "$K" ] || tar -C "$B" -xf "linux-$KVER.tar.xz"
 
 step "1b. source patches (linux/patches/*.py: each edits by anchors that must match once)"
-# A changed patch set gets a fresh tree AND fresh objects: re-unpacked files keep the
+# A changed patch set gets a fresh tree and fresh objects: re-unpacked files keep the
 # tarball's old timestamps, so make would otherwise keep objects built from the old patches.
 psum=$(cat "$SRC"/patches/*.py 2>/dev/null | sha256sum | cut -d' ' -f1)
 if [ -f "$B/patches.sha" ] && [ "$(cat "$B/patches.sha")" != "$psum" ]; then
@@ -92,13 +92,13 @@ strings -n 2 "$B/rootfs/busybox" > "$B/busybox-strings.txt"
 for a in sh mount mkdir cat cp ls sha256sum devmem zcat ifconfig ip httpd setsid sleep cut head od basename grep tee dmesg sync watchdog base64 stty seq dd blockdev readlink wc printf; do
 	grep -qx "$a" "$B/busybox-strings.txt" || { echo "busybox lacks applet $a"; exit 1; }
 done
-# 27 Nov: the mini (MaskROM RAM) kernel must stay under its payload cap with the unit 3 display path
-# in it, so it carries only the helpers its init uses (memdump: the vendor-region copy; rebootto);
-# wptest / hy300panel / cardwrite are unit 2 tools and fbplay needs networking. All stripped.
-# Public tree: the development-only helpers (wptest, recwrite, cardwrite, fbplay) are not included.
+# The mini (MaskROM RAM) kernel must stay under its payload cap with the TXCZ display path
+# in it, so it carries only the helpers its init uses (memdump: the vendor-region copy; rebootto;
+# u3lcd). hy300panel is a Q2707 tool. The development-only helpers (wptest, recwrite, cardwrite,
+# fbplay) are not in this repository.
 HELPERS="memdump rebootto hy300panel u3lcd kexecboot"
-# u3lcd: unit 3's panel-controller sequence (27 Nov), needed by the display (mini) kernel only.
-case "$VARIANT" in mini) HELPERS="memdump rebootto u3lcd";; mininet) HELPERS="memdump rebootto kexecboot";; esac  # recwrite: the u3net1 payload keeps it
+# u3lcd: the TXCZ board's panel-controller sequence, needed by the display (mini) kernel only.
+case "$VARIANT" in mini) HELPERS="memdump rebootto u3lcd";; mininet) HELPERS="memdump rebootto kexecboot";; esac
 for h in $HELPERS; do
 	aarch64-linux-gnu-gcc -static -O2 -s -Wall -Werror -o "$B/rootfs/$h" "$SRC/initramfs/$h.c"
 	ft=$(file "$B/rootfs/$h")
@@ -181,7 +181,7 @@ echo "config verified"
 
 step "4. device trees (v1: no eMMC; v2: eMMC read-only for the backup; v3: v2 + the PMIC bus, nothing on it)"
 cp "$SRC"/dts/rk3326-hy300-unit2*.dts "$K/arch/arm64/boot/dts/rockchip/"
-# unit 3 (TXCZ board, 26 Nov): its own tree, never a unit 2 tree on it
+# the TXCZ board has its own tree; a Q2707 tree must never run on it
 cp "$SRC"/dts/rk3326-hy300-unit3*.dts "$K/arch/arm64/boot/dts/rockchip/" 2>/dev/null || true
 for d in rk3326-hy300-unit3 rk3326-hy300-unit3-card rk3326-hy300-unit2 rk3326-hy300-unit2-v2 rk3326-hy300-unit2-v3 rk3326-hy300-unit2-v4 rk3326-hy300-unit2-v5 rk3326-hy300-unit2-v5h rk3326-hy300-unit2-v6 rk3326-hy300-unit2-v6t rk3326-hy300-unit2-v5c rk3326-hy300-unit2-v7 rk3326-hy300-unit2-v8 rk3326-hy300-unit2-v9 rk3326-hy300-unit2-v10 rk3326-hy300-unit2-v11 rk3326-hy300-unit2-v12; do
 	[ -f "$SRC/dts/$d.dts" ] || continue
@@ -235,7 +235,7 @@ fi
 step "5. kernel Image (with the initramfs built in)"
 make -C "$K" "${X[@]}" -j"$(nproc)" Image
 cp "$KO/arch/arm64/boot/Image" "$OUT/Image"
-# With module support (card variant, 25 Nov: out-of-tree Wi-Fi driver), build the in-tree
+# With module support (card variant: the out-of-tree Wi-Fi driver), build the in-tree
 # modules too: that writes Module.symvers, which an out-of-tree build needs.
 if grep -q "^CONFIG_MODULES=y" "$KO/.config"; then
 	make -C "$K" "${X[@]}" -j"$(nproc)" modules

@@ -3,7 +3,7 @@
 
     python3 -I hy300-mark.py /path/to/linux-6.18.x        exit 0 = patched (or already)
 
-Why (24 Nov evening): with no serial port, a kernel that hangs before its USB gadget is
+Why: with no serial port, a kernel that hangs before its USB gadget is
 up says nothing; the stub's watchdog just brings the board back after 33 s. PMU GRF
 OS_REG1 (0xff010204) survives that reset and the whole boot chain (measured: bl33-osw
 wrote 0xC0DE01A7, bl33-osr0/5/10 read back 7, 13, 0). So the kernel writes
@@ -25,7 +25,7 @@ Marks (15 bits; linux/mark_decode.py names them):
   0x2001-0x200a  inside dwc2_driver_probe (each = "about to do" the next step);
   0x2101-0x2104  inside the USB PHY's power_on
   0x3000-0x3fff  written by /init itself (linux/initramfs/init)
-  0x4000-0x7fff  FROZEN diagnostic word from hy300_irq_selftest(): the tick counter did
+  0x4000-0x7fff  frozen diagnostic word from hy300_irq_selftest(): the tick counter did
                  not advance during a 100 ms busy-wait after sched_init_smp, so timer
                  interrupts are not arriving; bits 0-13 are the timer and GIC state
                  (linux/mark_decode.py prints them) and no later mark overwrites it.

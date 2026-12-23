@@ -1,16 +1,15 @@
 // SPDX-License-Identifier: (GPL-2.0+ OR MIT)
 /*
- * HY300 unit 2, bring-up v5: v4 plus the cooling fan, switched on for the whole session.
+ * HY300 Q2707 board, bring-up v5: v4 plus the cooling fan, switched on for the whole session.
  *
  * Why: the fan is what makes longer sessions, and later the lamp, safe. The vendor tree
- * (unit 2's own, LBA 109928) gives it as `/panel fan-gpios = <&gpio0 RK_PC1 GPIO_ACTIVE_LOW>`;
+ * (this board's own, LBA 109928) gives it as `/panel fan-gpios = <&gpio0 RK_PC1 GPIO_ACTIVE_LOW>`;
  * the vendor panel driver in U-Boot and the kernel switches it. Here it is a GPIO hog: the
  * kernel drives the pin to its active level (physically low) when gpio0 probes and nothing
- * can release it. One pin, no driver, no PWM. First use of this pin from our Linux: the owner
- * looks at the fan (25 Nov).
+ * can release it. One pin, no driver, no PWM.
  *
- * RESULT, 25 Nov 10:08: the fan did NOT turn with the pin low (pin confirmed GPIO-muxed and
- * at 0 on the live board). The fan runs with the pin HIGH: use rk3326-hy300-unit2-v5h.dts.
+ * Result: the fan does not turn with the pin low (pin confirmed GPIO-muxed and
+ * at 0 on the live board). The fan runs with the pin high: use rk3326-hy300-unit2-v5h.dts.
  */
 #include "rk3326-hy300-unit2-v4.dts"
 

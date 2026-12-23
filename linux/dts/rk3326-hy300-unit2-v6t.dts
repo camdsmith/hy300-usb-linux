@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: (GPL-2.0+ OR MIT)
 /*
- * HY300 (RK3326), v6t: the v6 SD-slot tree with ONE change, for a contact test of the
- * hand-fitted donor socket (25 Nov): the SoC's DAT3 pin (GPIO1_D5, card pin 2) is pulled
- * DOWN instead of up. An SD card that has power and whose pin 2 really sits on pad 2 pulls
+ * HY300 (RK3326), v6t: the v6 SD-slot tree with one change, for a contact test of the
+ * hand-fitted donor socket: the SoC's DAT3 pin (GPIO1_D5, card pin 2) is pulled
+ * down instead of up. An SD card that has power and whose pin 2 really sits on pad 2 pulls
  * that line up through its own 10 to 90 k resistor; with no card contact the line sits at
  * 0 V. Read it two ways: the controller's STATUS bit 8 (DAT3 level) and a meter on tail 2.
  * Not for normal use: a card that sees DAT3 low at CMD0 goes into SPI mode.

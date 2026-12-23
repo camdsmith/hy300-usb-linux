@@ -1,4 +1,4 @@
-# Unit 3 bisect tree (27 Nov): the minimal list plus /tsadc@ff280000
+# TXCZ bisect tree: the minimal list plus /tsadc@ff280000
 /
 /arm-pmu
 /clock-controller@ff2b0000

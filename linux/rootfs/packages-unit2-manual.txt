@@ -1,4 +1,4 @@
-# Unit 2 (HY300, RK3326), `apt-mark showmanual` on 26 Nov 2026: the stick variant installs exactly
+# `apt-mark showmanual` on the working Q2707 desktop (HY300, RK3326): the stick variant installs exactly
 # these (build-rootfs-stick.sh), without recommends. One package per line; "#" lines are comments.
 adwaita-icon-theme
 apt

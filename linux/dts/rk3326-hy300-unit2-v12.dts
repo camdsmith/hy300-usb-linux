@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: (GPL-2.0+ OR MIT)
 /*
  * HY300 (RK3326), bring-up v12: v11 with the microSD slot at 50 MHz (SD high speed, still 3.3 V,
- * no UHS), and fixed mmc numbering. 25 Nov: 4 lines at 24 MHz read 11.3 MB/s, error-free.
+ * no UHS), and fixed mmc numbering. (With v11, 4 lines at 24 MHz read 11.3 MB/s, error-free.)
  *
  * Aliases: from v10 the Wi-Fi SDIO bus probed first and took mmc0, so the SD card became mmcblk1.
  * Fixed: SD slot = mmc0 (mmcblk0), eMMC = mmc1, Wi-Fi SDIO = mmc2.

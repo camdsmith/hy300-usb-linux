@@ -1,6 +1,6 @@
 /*
  * rebootto fastboot|loader|recovery: restart into the factory U-Boot's fastboot or
- * Loader (rockusb) mode, or (unit 3 only) into the `recovery` partition.
+ * Loader (rockusb) mode, or (TXCZ board only) into the `recovery` partition.
  *
  * The kernel's syscon-reboot-mode driver (px30.dtsi, pmugrf offset 0x200)
  * writes the matching flag (BOOT_FASTBOOT / BOOT_BL_DOWNLOAD / BOOT_RECOVERY) to the boot-mode
@@ -8,13 +8,13 @@
  * written to storage. "normal" is deliberately not offered: it would boot
  * Android, which writes to the eMMC on its own.
  *
- * recovery (27 Nov 2026, unit 3's USB-stick boot): 0x5242C303 makes unit 3's U-Boot boot
- * `recovery` ONCE ("recovery (cmd)"), with the device tree from that image's `second` (a
+ * recovery (the TXCZ board's USB-stick boot): 0x5242C303 makes its U-Boot boot
+ * `recovery` once ("recovery (cmd)"), with the device tree from that image's `second` (a
  * key-selected recovery would get Android's tree instead), and it writes 0x5242C300 back, so
  * the next start is Android again. misc is not touched (an AOSP `reboot recovery` writes
- * "boot-recovery" there, which is what made 26 Nov's install sticky). Refused unless the
- * running tree is unit 3's. CPUs 3, 2, 1 go down through BL31 first, as park-maskrom does on
- * unit 3 (resets with cores 1-3 up left the next start dead until a mains cycle).
+ * "boot-recovery" there, which makes every later start go to recovery). Refused unless the
+ * running tree is the TXCZ board's. CPUs 3, 2, 1 go down through BL31 first, as park-maskrom does
+ * on that board (resets with cores 1-3 up leave the next start dead until a mains cycle).
  */
 #include <fcntl.h>
 #include <linux/reboot.h>

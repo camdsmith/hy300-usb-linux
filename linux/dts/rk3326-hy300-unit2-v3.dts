@@ -1,13 +1,13 @@
 // SPDX-License-Identifier: (GPL-2.0+ OR MIT)
 /*
- * HY300 unit 2, bring-up v3: v2 plus the PMIC's I2C bus, with nothing on it.
+ * HY300 Q2707 board, bring-up v3: v2 plus the PMIC's I2C bus, with nothing on it.
  *
- * Phase 5, step 1 (rule 6): read the PMIC's live registers with i2cget and compare them
+ * Purpose: read the PMIC's live registers with i2cget and compare them
  * with the vendor kernel device tree before any PMIC driver may touch the board. The
  * bus is enabled with no child node, so no driver binds to the PMIC; /dev/i2c-0 appears
  * and only i2cget (one byte, scripts/acmcon.py's allowlist) uses it. 100 kHz.
  *
- * CHECK BEFORE BUILDING: this assumes the PMIC sits on i2c0 (ff180000), as on Rockchip's
+ * Check before building: this assumes the PMIC sits on i2c0 (ff180000), as on Rockchip's
  * PX30/RK3326 reference designs (RK809/RK817 at 0x20). Confirm the bus and address in
  * the vendor kernel tree (linux/vendor_dtb_report.py, "I2C buses and devices").
  */
