@@ -51,11 +51,11 @@ settle() { umount /run/hy300-install-target /run/hy300-install-fat /run/hy300-st
 # the projector as it is while Linux runs from the stick. RECOVERY: stock (a minute after the desktop came up) or linux
 fresh() { settle; dd if=/dev/zero of=$MISC bs=1M count=1 2>/dev/null; dd if="$T/$1.img" of=$REC bs=1M 2>/dev/null; dd if=$T/fat.good of=$FAT bs=1M 2>/dev/null; mkfs.ext4 -q -F -L android $UD; sync; rm -rf /run/hy300-*; }
 run() { prepare "$1" /dev/sda2; sh "$T/$1" --yes > $T/out 2>&1; RC=$?; settle; sync; echo 3 > /proc/sys/vm/drop_caches; }
-cmd() { dd if=$MISC bs=32 count=1 2>/dev/null | tr -d '\0'; }
+cmd() { dd if=${1:-$MISC} bs=32 count=1 2>/dev/null | tr -d '\0'; }
 label() { blkid -p -o value -s LABEL $UD; }
-rec() { case "$(sha $REC)" in "$STOCK") echo stock;; "$LINUX") echo linux;; *) echo MIXED;; esac; }
+rec() { case "$(sha ${1:-$REC})" in "$STOCK") echo stock;; "$LINUX") echo linux;; *) echo MIXED;; esac; }
 on() { local r; mount -o ro ${1:-$FAT} $T/fat; [ -e $T/fat/txupdate.zip ]; r=$?; umount $T/fat; return $r; }
-wipes() { dd if=$MISC bs=2048 count=1 2>/dev/null | grep -aq -- "^--wipe_data"; }
+wipes() { dd if=${1:-$MISC} bs=2048 count=1 2>/dev/null | grep -aq -- "^--wipe_data"; }
 
 if has basic; then
 echo "A. install"
@@ -71,6 +71,17 @@ fresh stock; mount $FAT $T/fat; printf X | dd of=$T/fat/hy300-linux/u3rec.img bs
 ok "the kernel on the stick is damaged: refused, nothing changed" '[ $RC = 1 ] && [ -z "$(cmd)" ] && [ "$(rec)" = stock ] && [ "$(label)" = android ] && on && grep -q "is damaged" $T/out'
 fresh stock; printf boot-recovery | dd of=$MISC conv=notrunc 2>/dev/null; run hy300-install
 ok "the boot message is not clear: refused before recovery is touched" '[ $RC = 1 ] && [ "$(rec)" = stock ] && [ "$(label)" = android ] && grep -q "is not clear" $T/out'
+echo no > $T/no; fresh stock; prepare hy300-install /dev/sda2; sh $T/hy300-install < $T/no > $T/out 2>&1; RC=$?; settle
+ok "asked, and the answer is no: nothing changed" '[ $RC = 1 ] && [ -z "$(cmd)" ] && [ "$(rec)" = stock ] && [ "$(label)" = android ] && on'
+# recovery takes only half of what is written to it, and then nothing right at all
+badrec() { printf '#!/bin/sh\ncase "$*" in *of=%s\ *) exec /usr/bin/dd %s;; esac\nexec /usr/bin/dd "$@"\n' $REC "$1" > $T/bin/dd; chmod 755 $T/bin/dd; }; WAS=$PATH
+badrec '"$@" count=2'; fresh stock; PATH=$T/bin:$PATH; run hy300-install; PATH=$WAS
+ok "the kernel does not read back right: Android's recovery is put back, nothing else is changed, the stick is on" '[ $RC = 1 ] && [ -z "$(cmd)" ] && [ "$(rec)" = stock ] && [ "$(label)" = android ] && on && grep -q "nothing was changed" $T/out'
+badrec "if=/dev/urandom of=$REC bs=1M count=1 conv=notrunc"; fresh stock; PATH=$T/bin:$PATH; run hy300-install; PATH=$WAS
+ok "nor does that: stopped, the boot message stays clear, Android's data is there, the stick is off" '[ $RC = 1 ] && [ -z "$(cmd)" ] && [ "$(label)" = android ] && ! on && grep -q "does not take a write" $T/out'
+badrec '"$@" count=2'
+fresh stock; run hy300-install; PATH=$T/bin:$PATH; run hy300-android; PATH=$WAS; rm $T/bin/dd
+ok "the same on the way back: it says not to switch off, and does not restart" '[ $RC = 1 ] && grep -q "DO NOT SWITCH OFF: run this again now" $T/out'
 echo "B. install, and the power goes"
 fresh stock; CUT='mke2fs -q' run hy300-install; unset CUT
 ok "before anything is erased: Android's data is still there (Linux clears the message at the next start)" '[ "$(label)" = android ] && [ "$(cmd)" = boot-recovery ] && [ "$(rec)" = linux ]'
@@ -119,6 +130,8 @@ __step() {
 	__n=$((__n + 1)); [ "$__n" = "$CUTAT" ] || return 0
 	echo "$BASH_COMMAND" > /t/cutcmd
 	case "$CUTMODE$BASH_COMMAND" in middd*'of="$REC"'*) eval "${BASH_COMMAND%% conv=*} count=2 conv=notrunc,fsync" 2>/dev/null;; esac
+	# what has reached the storage at this moment; what is still in memory is lost
+	for d in misc rec fat; do cp --sparse=always /t/$d.img0 /t/$d.cut; done
 	kill -9 $$
 }
 __n=0; trap '__step "$@"' DEBUG
@@ -133,12 +146,11 @@ cuts() {
 			[ $mode = mid ] && { grep -q '^dd .*of="$REC"' $T/cutcmd 2>/dev/null || continue; }
 			eval "$2"; rm -f $T/cutcmd
 			( BASH_ENV=$T/trap.sh CUTAT=$n CUTMODE=$mode bash "$T/$1" --yes > $T/out 2>&1; : ) 2>/dev/null
-			cp --sparse=always $T/fat.img0 $T/cut.img         # what is on the stick at that moment, without what was still in memory
 			settle; [ -e $T/cutcmd ] || break 2
-			runs=$((runs + 1)); r=$(rec); m=$(cmd)
+			runs=$((runs + 1)); r=$(rec $T/rec.cut); m=$(cmd $T/misc.cut)
 			[ $r = MIXED ] && mixed=$((mixed + 1))
-			if { [ $r = MIXED ] && { [ -n "$m" ] || on $T/cut.img; }; } || { [ -n "$m" ] && [ $r = stock ] && ! wipes; } || { [ -z "$m" ] && [ "$(label)" != android ]; }; then
-				bad=$((bad + 1)); echo "       cut $mode: $(cat $T/cutcmd): recovery $r, boot message ${m:-clear}, data $(label), stick on: $(on $T/cut.img && echo yes || echo no)"
+			if { [ $r = MIXED ] && { [ -n "$m" ] || on $T/fat.cut; }; } || { [ -n "$m" ] && [ $r = stock ] && ! wipes $T/misc.cut; } || { [ -z "$m" ] && [ "$(label)" != android ]; }; then
+				bad=$((bad + 1)); echo "       cut $mode: $(cat $T/cutcmd): recovery $r, boot message ${m:-clear}, data $(label), stick on: $(on $T/fat.cut && echo yes || echo no)"
 			fi
 		done
 		n=$((n + 1))

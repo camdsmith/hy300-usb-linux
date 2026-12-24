@@ -18,7 +18,8 @@ files by hash before it uses them anyway.
 
 Exit status of compare: 0 good, 5 differs, 6 the disk gave fewer bytes than the image holds.
 On Linux, write also compares, before it lets go of the disk, and ends the same way. Of write only:
-3 the disk is in use and nothing was written, 4 the image file is damaged and the disk half written.
+3 the disk is in use and nothing was written, 4 the image file is damaged and the disk half written,
+8 written but not compared.
 """
 import errno
 import fcntl
@@ -170,11 +171,14 @@ def cmd_size(image):
         total = xz_unpacked_size(image) if image.endswith(".xz") else os.path.getsize(image)
         if total is None or total < len(first):
             total = len(first)               # the slow way: unpack it all and count
-            while True:
-                block = img.read(4 * MIB)
-                if not block:
-                    break
-                total += len(block)
+            try:
+                while True:
+                    block = img.read(4 * MIB)
+                    if not block:
+                        break
+                    total += len(block)
+            except (lzma.LZMAError, EOFError):
+                sys.exit("the image file is damaged or cut short. Download it (or build it) again.")
     if total < (p2 + p2n) * SECTOR:
         sys.exit("the image is cut short: %d bytes, and its partition table needs %d. Download it (or build it) again."
                  % (total, (p2 + p2n) * SECTOR))
@@ -228,11 +232,11 @@ def cmd_write(image, disk):
             # and that alone changes it.
             fcntl.ioctl(out, 0x1261)        # BLKFLSBUF: forget what is in memory, so that the stick itself is read
             print("Reading it back to check ...", flush=True)
-            return cmd_compare(image, disk)
-    return 0
+            return cmd_compare(image, disk, fat_allowed=0)      # nobody else can have changed anything yet
+    return 8
 
 
-def cmd_compare(image, disk):
+def cmd_compare(image, disk, fat_allowed=FAT_SECTORS_ALLOWED):
     img = open_image(image)
     src = open(disk, "rb", buffering=0) if disk else sys.stdin.buffer
     (p1, p1n), (p2, _p2n) = (0, 0), (0, 0)
@@ -288,7 +292,7 @@ def cmd_compare(image, disk):
     else:
         print("partition 2 (the Linux system): identical" + (" as far as it was read" if short else ""))
 
-    good = not bad_table and not bad_root and len(bad_fat) <= FAT_SECTORS_ALLOWED
+    good = not bad_table and not bad_root and len(bad_fat) <= fat_allowed
     if short:
         print("RESULT: NOT CHECKED TO THE END" + ("" if good else ", and differences were already found"))
         return 6

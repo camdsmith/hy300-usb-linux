@@ -30,6 +30,9 @@ ok "connected, with the plain address" '[ $RC = 0 ] && grep -Eq "^Connected.* is
 ok "the settings are saved for next time, without the password itself" 'grep -q "ssid=\"Home\"" $C && grep -Eq "psk=[0-9a-f]{64}$" $C && ! grep -q goodpassword $C'
 sh $W status > $T/st 2>&1; ok "hy300-wifi status gives the address too" 'grep -Eq "is 192\.168\.7\.[0-9]+$" $T/st'
 
+pkill -x wpa_supplicant; dhcpcd -x wlan0 >/dev/null 2>&1; sleep 0.5; ip addr flush dev wlan0
+sh $W up > $T/st 2>&1; sleep 2; sh $W status > $T/st 2>&1
+ok "hy300-wifi up, as at every start, connects with the saved settings" '[ "$(running wpa_supplicant)" = 1 ] && grep -Eq "is 192\.168\.7\.[0-9]+$" $T/st'
 echo "B. again, straight after it, ${ROUNDS:-15} times"
 bad=0; for i in $(seq 1 ${ROUNDS:-15}); do
 	type_in "Net $i" goodpassword

@@ -33,6 +33,7 @@ for v in WIFI_CONF HY300_OTA_KEY HY300_OTA_CERT; do
 	case "${!v:-}" in ""|/*) ;; *) printf -v "$v" '%s' "$PWD/${!v}";; esac
 done
 cd "$(dirname "${BASH_SOURCE[0]}")"; TOP=$PWD
+unset DOCKER_DEFAULT_PLATFORM        # every step that needs another platform than this computer's names it
 OUT=$TOP/out; mkdir -p "$OUT/dl" "$OUT/keys"
 STEPS=${STEPS:-kernel wifi rootfs package image}
 BASE=debian@sha256:a99cfc517144bc59b1978475ec53b46ecabec7e43635402ee5b77cc54cd1b20a
@@ -95,7 +96,7 @@ made_for() { [ "$(cat "$1" 2>/dev/null)" = "$(sha "$OUT/kernel/Image")" ]; }    
 if has kernel; then
 	say "1/5 kernel and device tree (Linux 6.18.65, signature checked)"
 	rm -f "$OUT/kernel/Image"        # if this step fails, the later ones must not go on with the kernel from last time
-	linux/build-docker.sh
+	linux/build-docker.sh || { rm -f "$OUT/kernel/Image"; die "the kernel step failed (see above)"; }
 fi
 [ -f "$OUT/kernel/Image" ] || die "no kernel in out/kernel (run the kernel step)"
 

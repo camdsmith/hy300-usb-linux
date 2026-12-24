@@ -64,13 +64,28 @@ stick; run "$T/padded.img.xz.end.xz"
 ok "padding after the last part: refused, nothing written" '[ $RC = 1 ] && grep -q "has padding" $T/out && [ "$(tr -d "\000" < $T/stick | wc -c)" -eq 0 ]'
 head -c $((SIZE / 2)) "$IMG.xz" > "$T/cut.img.xz"
 python3 "$HERE/stickio.py" size "$T/cut.img.xz" > "$T/out" 2>&1; RC=$?
-ok "an .xz file cut short gives an error, not a size" '[ $RC != 0 ]'
+ok "an .xz file cut short gives an error, not a size, and says what to do" '[ $RC != 0 ] && grep -q "Download it" $T/out && ! grep -q Traceback $T/out'
 cp "$IMG.xz" "$T/bad.img.xz"; printf 'XXXX' | dd of="$T/bad.img.xz" bs=1 seek=$(( $(wc -c < "$IMG.xz") / 2 )) conv=notrunc 2>/dev/null
 stick; run "$T/bad.img.xz"
 ok "an .xz file damaged in the middle: says it is the file, not the stick" '[ $RC = 1 ] && grep -q "THE IMAGE FILE IS DAMAGED" $T/out && ! grep -q "try another stick" $T/out'
 
 head -c $((SIZE / 2)) "$IMG" > "$T/half.img"; stick; run "$T/half.img"
 ok "an unpacked image cut to half its size: refused, nothing written" '[ $RC = 1 ] && grep -q "cut short" $T/out && [ "$(tr -d "\000" < $T/stick | wc -c)" -eq 0 ]'
+
+cp "$IMG" "$T/stick"; run --check "$T/half.img" teststick
+ok "and the check does not call a stick good against it" '[ $RC = 1 ] && grep -q "cut short" $T/out'
+stick; python3 "$HERE/stickio.py" write "$IMG" "$T/stick" > "$T/out" 2>&1; RC=$?
+ok "written without a comparison: the exit status says so" '[ $RC = 8 ] && same'
+python3 - "$HERE" "$IMG" "$T/stick" > "$T/out" 2>&1 <<'PY'
+import sys
+sys.dont_write_bytecode = True
+sys.path.insert(0, sys.argv[1])
+import stickio
+with open(sys.argv[3], "r+b") as f:
+    f.seek(3000 * 512); f.write(b"bad")
+print(stickio.cmd_compare(sys.argv[2], sys.argv[3]), stickio.cmd_compare(sys.argv[2], sys.argv[3], fat_allowed=0))
+PY
+ok "one wrong sector in the small partition: fine once a computer had the stick, a bad write before that" 'tail -1 $T/out | grep -qx "0 5"'
 
 echo "C. the wrong name typed at the question"
 stick; ANSWER=no run "$IMG"

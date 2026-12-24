@@ -129,6 +129,10 @@ echo "J. the stick is left alone"
 L=$(stick $T/j.img txupdate-pending.zip); fresh; PIDOF_RC=1 rearm "$L"; ok "no desktop came up" 'off "$L" && grep -q "not re-arming" $T/log.txt'
 MISC= rearm "$L"; ok "the boot message cannot be found" 'off "$L" && grep -q "not re-arming" $T/log.txt'
 { printf boot-recovery; head -c 4000 /dev/zero; } > $T/misc2; MISC=$T/misc2 rearm "$L"; ok "the boot message is set" 'off "$L" && grep -q "not clear" $T/log.txt'
+cp $T/linux.img $T/rec; MISC=$T/misc2 rearm "$L"; ok "it is set and recovery is not Android's: nothing is written" 'off "$L" && [ "$(rec)" = linux ] && [ ! -e $T/called ]'
+( flock 9; echo held > $T/held; /usr/bin/sleep 3; rm $T/held ) 9> $T/lock & fresh; while [ ! -e $T/held ]; do /usr/bin/sleep 0.1; done
+rearm "$L" & p=$!; /usr/bin/sleep 1; off "$L"; first=$?; wait $p
+ok "hy300-install is at work: it waits until that is done" '[ $first = 0 ] && [ ! -e $T/held ] && on "$L"'; losetup -d "$L"; L=$(stick $T/j.img txupdate-pending.zip)
 cp $T/linux.img $T/rec; MISC=installed rearm "$L"; ok "it is set because Linux is installed: the stick is on, and the kernel stays" 'on "$L" && [ "$(rec)" = linux ] && [ ! -e $T/called ]'; losetup -d "$L"
 
 echo "=== 3. the power goes before each command in turn, and in the middle of each write to recovery"
@@ -141,6 +145,7 @@ __step() {
 	__n=$((__n + 1)); [ "$__n" = "$CUTAT" ] || return 0
 	echo "$BASH_COMMAND" > /t/cutcmd
 	case "$CUTMODE$BASH_COMMAND" in middd*'of="$REC"'*) /usr/bin/dd if="$f" of="$REC" bs=4096 count=20 conv=notrunc 2>/dev/null;; esac
+	cp /t/k.img /t/cut.img         # what has reached the stick at this moment; what is still in memory is lost
 	kill -9 $$
 }
 __n=0; trap __step DEBUG
@@ -153,7 +158,6 @@ cuts() {
 			[ $mode = mid ] && { grep -q '^dd .*of="$REC"' $T/cutcmd 2>/dev/null || continue; }
 			L=$(stick $T/k.img $2); fresh; cp $T/$3.img $T/rec; rm -f $T/cutcmd
 			( export BASH_ENV=$T/trap.sh CUTAT=$n CUTMODE=$mode HY300_TEST_REC=$T/rec HY300_TEST_MISC=$T/misc; SHELL_FOR=bash $1 "$L"; : ) 2>/dev/null
-			cp $T/k.img $T/cut.img         # what is on the stick at that moment, without what was still in memory
 			umount /run/hy300-stickfat /run/hy300-give-back 2>/dev/null
 			[ -e $T/cutcmd ] || break 2
 			runs=$((runs + 1)); now=$(rec); armed=no; has $T/cut.img txupdate.zip && armed=yes

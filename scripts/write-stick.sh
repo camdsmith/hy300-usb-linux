@@ -134,7 +134,7 @@ objection() {
 	IFS='|' read -r bytes usb removable _ <<< "$f"
 	used=$(in_use "$1"); [ -z "$used" ] || { echo "$used"; return; }
 	[ "$usb" = yes ] || { echo "it is not a writable USB disk"; return; }
-	[ "$removable" = yes ] || { echo "it is not marked removable"; return; }
+	[ "$removable" = yes ] || { echo "it is not marked removable (a backup drive, or one of the fast sticks: write those with balenaEtcher or Raspberry Pi Imager)"; return; }
 	[ "$bytes" -ge "$MIN" ] || { echo "it is smaller than 7 GB"; return; }
 	[ "$bytes" -le "$MAX" ] || { echo "it is larger than 300 GB, which looks like a backup drive and not a stick"; return; }
 }
@@ -142,7 +142,7 @@ objection() {
 if [ -z "$DISK" ]; then
 	found=()
 	for d in $(candidates); do [ -z "$(objection "$d")" ] && found+=("$d"); done
-	[ ${#found[@]} -gt 0 ] || die "no USB stick found (7 GB to 300 GB, removable). Plug one in, or try another socket."
+	[ ${#found[@]} -gt 0 ] || die "no USB stick found (7 GB to 300 GB, marked removable). Plug one in, or try another socket. Some fast sticks are not marked removable: write those with balenaEtcher or Raspberry Pi Imager."
 	echo "USB sticks found:"
 	for d in "${found[@]}"; do f=$(facts "$d"); IFS='|' read -r b _ _ n <<< "$f"; echo "  $d   $(human "$b")   $n"; done
 	if [ ${#found[@]} = 1 ]; then DISK=${found[0]}; else
@@ -281,13 +281,14 @@ compare() {
 }
 
 if [ "$CHECK" = 1 ]; then
+	python3 "$IO" size "$IMAGE" > /dev/null || die "cannot read the image"
 	echo "Comparing $DISK ($(human "$BYTES"), $NAME) with $(basename "$IMAGE"). Nothing is written."
 	may || die "needs your password (sudo) to read the raw disk"
 	compare; rc=$?
 	exit "$rc"
 fi
 
-SIZE=$(python3 "$IO" size "$IMAGE") || die "cannot read the image (is it a stick image?)"
+SIZE=$(python3 "$IO" size "$IMAGE") || die "cannot read the image"
 [ "$SIZE" -le "$BYTES" ] || die "the image is $(human "$SIZE") and $DISK holds $(human "$BYTES"): the stick is too small. Nothing written."
 echo
 echo "Image:  $(basename "$IMAGE") ($(human "$SIZE"))"
@@ -332,7 +333,7 @@ $SUDO python3 "$IO" write "$IMAGE" "$RAW"; rc=$?
 SAFE=${KEPT:+ The saved Android recovery is safe in $SAVED_DIR.}
 [ "$rc" != 3 ] || die "stopped: nothing written"           # it was still in use: see the line above
 [ "$rc" != 4 ] || die "THE IMAGE FILE IS DAMAGED, not the stick: download it (or build it) again. The stick is only half written.$SAFE"
-CHECKED=0; [ "$OS" != Linux ] || case "$rc" in 0|5|6) CHECKED=1;; esac      # on Linux the write has compared it already
+CHECKED=0; case "$rc" in 0|5|6) CHECKED=1;; 8) rc=0;; esac      # (8: written. On Linux it has been compared already.)
 [ "$rc" = 0 ] || [ "$CHECKED" = 1 ] || die "THE WRITE FAILED. The stick is not usable as it is: try again, or try another stick.$SAFE"
 # the desk test's stand-in for the erasing; HY300_STICK_TEST_FAT_GONE=1: and the partition cannot be opened after
 [ "$OS" = test ] && [ -n "$TESTFAT" ] && rm -rf "$TESTFAT/hy300-linux" && [ "${HY300_STICK_TEST_FAT_GONE:-}" = 1 ] && rm -rf "$TESTFAT"
@@ -361,6 +362,6 @@ if ! restore_saved; then
 fi
 case "$OS" in
 Darwin) diskutil eject "$DISK" >/dev/null 2>&1 && echo "Ejected: take the stick out.";;
-Linux) sync; { command -v udisksctl >/dev/null && udisksctl power-off -b "/dev/$DISK" >/dev/null 2>&1; } && echo "Powered off: take the stick out." || echo "Take the stick out.";;
+Linux) unmount; sync; { command -v udisksctl >/dev/null && udisksctl power-off -b "/dev/$DISK" >/dev/null 2>&1; } && echo "Powered off: take the stick out." || echo "Take the stick out.";;
 esac
 exit 0
