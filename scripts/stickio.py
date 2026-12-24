@@ -171,14 +171,11 @@ def cmd_size(image):
         total = xz_unpacked_size(image) if image.endswith(".xz") else os.path.getsize(image)
         if total is None or total < len(first):
             total = len(first)               # the slow way: unpack it all and count
-            try:
-                while True:
-                    block = img.read(4 * MIB)
-                    if not block:
-                        break
-                    total += len(block)
-            except (lzma.LZMAError, EOFError):
-                sys.exit("the image file is damaged or cut short. Download it (or build it) again.")
+            while True:
+                block = img.read(4 * MIB)
+                if not block:
+                    break
+                total += len(block)
     if total < (p2 + p2n) * SECTOR:
         sys.exit("the image is cut short: %d bytes, and its partition table needs %d. Download it (or build it) again."
                  % (total, (p2 + p2n) * SECTOR))
@@ -316,7 +313,10 @@ def cmd_compare(image, disk, fat_allowed=FAT_SECTORS_ALLOWED):
 def main():
     args = sys.argv[1:]
     if len(args) == 2 and args[0] == "size":
-        return cmd_size(args[1])
+        try:
+            return cmd_size(args[1])
+        except (lzma.LZMAError, EOFError):
+            sys.exit("the image file is damaged or cut short. Download it (or build it) again.")
     if len(args) == 3 and args[0] == "write":
         return cmd_write(args[1], args[2])
     if len(args) in (2, 3) and args[0] == "compare":

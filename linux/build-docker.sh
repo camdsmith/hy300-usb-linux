@@ -18,7 +18,7 @@ VOL=hy300-kernel-work
 docker build --platform "$PLAT" -t "$TAG" -f "$HERE/$DF" "$HERE"      # named, because the arm64 base may be here too
 docker rm -f "$NAME" >/dev/null 2>&1 || true
 docker volume create "$VOL" >/dev/null
-docker create --name "$NAME" -e KVER="$KVER" -v "$VOL:/build" "$TAG" bash /src/build.sh >/dev/null
+docker create --platform "$PLAT" --name "$NAME" -e KVER="$KVER" -v "$VOL:/build" "$TAG" bash /src/build.sh >/dev/null
 TARFLAGS=()
 tar --version 2>/dev/null | grep -q bsdtar && TARFLAGS=(--no-xattrs --no-mac-metadata --no-acls --no-fflags)
 (cd "$HERE" && COPYFILE_DISABLE=1 tar ${TARFLAGS[@]+"${TARFLAGS[@]}"} -cf - build.sh kernel.fragment \

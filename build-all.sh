@@ -98,7 +98,8 @@ if has kernel; then
 	rm -f "$OUT/kernel/Image"        # if this step fails, the later ones must not go on with the kernel from last time
 	linux/build-docker.sh || { rm -f "$OUT/kernel/Image"; die "the kernel step failed (see above)"; }
 fi
-[ -f "$OUT/kernel/Image" ] || die "no kernel in out/kernel (run the kernel step)"
+(cd "$OUT/kernel" 2>/dev/null && { sha256sum -c SHA256SUMS || shasum -a 256 -c SHA256SUMS; }) >/dev/null 2>&1 ||
+	die "no whole kernel in out/kernel (run the kernel step)"
 
 if has wifi; then
 	say "2/5 Seekwave SWT6621S Wi-Fi/Bluetooth modules and firmware"

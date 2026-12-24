@@ -65,6 +65,11 @@ ok "padding after the last part: refused, nothing written" '[ $RC = 1 ] && grep 
 head -c $((SIZE / 2)) "$IMG.xz" > "$T/cut.img.xz"
 python3 "$HERE/stickio.py" size "$T/cut.img.xz" > "$T/out" 2>&1; RC=$?
 ok "an .xz file cut short gives an error, not a size, and says what to do" '[ $RC != 0 ] && grep -q "Download it" $T/out && ! grep -q Traceback $T/out'
+for bad in empty few page; do
+	case $bad in empty) : > "$T/odd.img.xz";; few) printf abc > "$T/odd.img.xz";; page) echo '<!DOCTYPE html><html>Not found</html>' > "$T/odd.img.xz";; esac
+	python3 "$HERE/stickio.py" size "$T/odd.img.xz" > "$T/out" 2>&1; RC=$?
+	ok "a file that is no .xz at all ($bad): says to download it again" '[ $RC != 0 ] && grep -q "Download it" $T/out && ! grep -q Traceback $T/out'
+done
 cp "$IMG.xz" "$T/bad.img.xz"; printf 'XXXX' | dd of="$T/bad.img.xz" bs=1 seek=$(( $(wc -c < "$IMG.xz") / 2 )) conv=notrunc 2>/dev/null
 stick; run "$T/bad.img.xz"
 ok "an .xz file damaged in the middle: says it is the file, not the stick" '[ $RC = 1 ] && grep -q "THE IMAGE FILE IS DAMAGED" $T/out && ! grep -q "try another stick" $T/out'
