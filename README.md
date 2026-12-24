@@ -97,7 +97,12 @@ Tested and working, on one projector (RK3326S chip, TXCZ board):
 
 - starting Linux from the stick, and getting Android back by pulling it out
 - the desktop on the projector's own picture (1024×600), with graphics acceleration
-- Wi-Fi
+- Wi-Fi. The Wi-Fi chip's connection to the processor runs the way Android sets it up (four
+  data lines at 100 MHz; at first it used one line at 25 MHz), and a plain download test went
+  from about 20 Mbit/s to about 55. Starts from the stick come up in that fast mode; the
+  download test itself was run with the kernel started from RAM on a projector with Linux
+  installed
+- sound from the built-in speaker: a test recording was played through it and heard
 - screen sharing (VNC)
 - the fan, the lamp and the 80 °C limit
 - the remote control: arrows, OK, back, home, menu
@@ -105,14 +110,13 @@ Tested and working, on one projector (RK3326S chip, TXCZ board):
 - the HDMI input: `hy300-hdmi` (or "HDMI input" in the menu) shows what is plugged into the
   HDMI socket, full-screen. Tried with a Linux laptop and a Mac as the source, at 1920x1080
   (60, 50 and 30 frames a second) and 1280x720; it follows the source when the resolution
-  changes. That was with the new kernel started from RAM on a projector with Linux installed,
-  not yet through a start from the stick. Sound from HDMI is not done. The largest picture it
-  takes is 1920x1080, and that is the largest it offers a source
+  changes. Those picture tests were done with the kernel started from RAM on a projector with
+  Linux installed. On a start from the stick the driver loads and `hy300-hdmi status` answers,
+  but no source has been plugged in on a stick start yet. Sound from HDMI is not done. The
+  largest picture it takes is 1920x1080, and that is the largest it offers a source
 
 Should work, but not tested yet:
 
-- sound from the built-in speaker: programs play through the sound card and the signals to the
-  amplifier are right, but nobody has listened to it yet
 - volume: the panel has a volume control, and volume and mute key presses change it. That was
   tested with key presses sent by a test tool. The remote's volume and mute buttons send the
   same keys, but nobody has pressed them since the volume control went in
@@ -120,11 +124,6 @@ Should work, but not tested yet:
   not been tried, and there is no desktop tool for it yet
 - a keyboard and a mouse through a USB hub (a wireless keyboard and mouse receiver plugged
   straight into the socket works, on a projector with Linux installed)
-- Wi-Fi at full speed. The Wi-Fi chip's connection to the processor now runs the way Android
-  runs it (four data lines at 100 MHz, where it used one line at 25 MHz), and a plain download
-  test went from about 20 Mbit/s to about 55. That was measured with the new kernel started
-  from RAM on a projector with Linux installed; it has not been through a start from the stick
-  yet
 - turning the picture over for a ceiling mount: the tilt sensor reads correctly with the
   projector the right way up (`hy300-tilt` in a terminal), and `hy300-tilt watch` turns the
   picture over when it reads upside down, but no projector has been turned over to try it
@@ -210,10 +209,11 @@ One command builds the stick image from a clean checkout:
 
 It writes `out/hy300-usb-linux.img.xz`, with `out/SHA256SUMS` and `out/BUILD-INFO.txt` beside it.
 
-You need Docker, `curl` and about 20 GB of free disk. It runs on Linux (x86-64 or arm64) and on a
-Mac with a Docker engine. On an x86-64 Linux machine, install `qemu-user-static` first, because the
-arm64 system is built under emulation there. The script checks for it. The first build takes an
-hour or more.
+You need Docker, `curl` and about 20 GB of free disk. It is written for Linux (x86-64 or arm64) and
+for a Mac with a Docker engine. So far it has only been run on a Mac with Apple silicon, where a
+build from a fresh clone with nothing cached took a little over 20 minutes. On an x86-64 Linux
+machine, install `qemu-user-static` first, because the arm64 system is built under emulation
+there. The script checks for it. That route has not been tried yet, and it will be slower.
 
 The steps, in order. `STEPS="kernel wifi rootfs package image"` runs only the ones you name.
 

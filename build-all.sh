@@ -6,8 +6,9 @@
 # Needs Docker (a Linux host, x86-64 or arm64, or a Mac with a Docker engine), curl and about
 # 20 GB free (Docker's disk included); nothing else on the host. On an x86-64 host the arm64 root
 # filesystem is built under emulation, which needs QEMU's arm64 handler registered first
-# (Debian/Ubuntu: `sudo apt install qemu-user-static`). The script checks for it. The first run
-# takes an hour or more, mostly the kernel and the Debian packages.
+# (Debian/Ubuntu: `sudo apt install qemu-user-static`). The script checks for it. A first run
+# from a fresh clone took a little over 20 minutes on a Mac with Apple silicon; it has not been
+# run on an x86-64 host yet, where it will take longer.
 #
 # Every input is pinned and checked before it is used:
 #   Debian base image       by digest                                       linux/Dockerfile*
