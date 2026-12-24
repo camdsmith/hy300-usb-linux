@@ -62,8 +62,11 @@ ft=$(file "$B/rootfs/busybox")
 [[ "$ft" =~ ARM\ aarch64.*static(ally|-pie)\ linked ]] || { echo "$ft"; echo "busybox is not static arm64"; exit 1; }
 strings -n 2 "$B/rootfs/busybox" > "$B/busybox-strings.txt"
 grep -m 1 '^BusyBox v' "$B/busybox-strings.txt" > "$OUT/busybox-version.txt"      # for BUILD-INFO.txt
-for a in sh mount mkdir cat cp ls sha256sum devmem zcat ifconfig ip httpd setsid sleep cut head od basename grep tee dmesg sync watchdog base64 stty seq dd blockdev readlink wc printf nice umount mv tr; do
-	grep -qx "$a" "$B/busybox-strings.txt" || { echo "busybox lacks applet $a"; exit 1; }
+# Every command the startup scripts use has to be in it. Its own list is the proof; where it cannot run (an x86-64
+# computer without QEMU's arm64 handler), a look at the texts in the file is better than nothing.
+"$BB" --list > "$B/busybox-applets.txt" 2>/dev/null && [ -s "$B/busybox-applets.txt" ] || cp "$B/busybox-strings.txt" "$B/busybox-applets.txt"
+for a in sh mount umount mkdir cat cp mv ln rm ls sha256sum devmem zcat ifconfig ip httpd setsid sleep cut head tail od basename grep sed tr tee dmesg sync watchdog base64 stty seq dd blockdev readlink wc printf findfs losetup pidof chroot; do
+	grep -qx -- "$a" "$B/busybox-applets.txt" || { echo "busybox lacks the command $a"; exit 1; }
 done
 HELPERS="memdump rebootto hy300panel u3lcd kexecboot"
 for h in $HELPERS; do

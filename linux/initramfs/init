@@ -384,7 +384,7 @@ wall() { [ -c /dev/tty1 ] && printf '  %s\n' "$@" > /dev/tty1 2>/dev/null; retur
 give_back() {   # DEVICE...: where the stick's small partition may be
 	[ "$STOCK" = 1 ] && [ "$NOBCB" = 1 ] && [ "$WRAP" = 0 ] && [ "$INSTALLED" = 0 ] || return 0
 	echo busy > /run/recovery
-	( nice -n 10 /bin/hy300-give-back /run/recovery "$@" 2>&1 | while read -r l; do log "recovery: $l"; done ) &
+	( /bin/hy300-give-back /run/recovery "$@" 2>&1 | while read -r l; do log "recovery: $l"; done ) &
 }
 # After a write the whole eMMC goes back to read-only, except when Linux's own root filesystem is
 # on it (installed to the internal storage): read-only on the disk write-protects every partition,
@@ -582,7 +582,7 @@ if [ "$QTDESK" = 1 ] || { [ -n "$ROOTDEV" ] && [ "$(dd if="$ROOTDEV" bs=1 skip=1
 		mount -t proc proc "$R/proc"; mount -t sysfs sysfs "$R/sys"
 		mount -o bind /dev "$R/dev"; mount -o bind /dev/pts "$R/dev/pts"
 		# the FAT stick (stock profile) inside the Debian tree, for "Uninstall Linux" and the logs
-		mountpoint -q "$STICKDIR" 2>/dev/null && mkdir -p "$R/mnt/stick" && mount -o bind "$STICKDIR" "$R/mnt/stick"
+		grep -q " $STICKDIR " /proc/mounts && mkdir -p "$R/mnt/stick" && mount -o bind "$STICKDIR" "$R/mnt/stick"
 		[ "$QTDESK" = 1 ] || { mount -t tmpfs tmpfs "$R/run"; mount -t tmpfs tmpfs "$R/tmp"; }
 		# Every boot's log on the card: /var/log/hy300/boots/boot-NNNN.log (+ .temp, .dmesg),
 		# the last 30 boots kept, last.log = this one. RAM logs die with a reset; these do not.
