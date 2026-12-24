@@ -129,11 +129,17 @@ ok "refused, untouched" '[ $RC = 1 ] && grep -q "reboot-recovery on the stick is
 echo "I. the write fails once: the projector's own recovery (just saved) is put back"
 setup I stock; run HY300_FAIL_WRITE=once
 ok "stopped (exit 1), restored and checked" '[ $RC = 1 ] && grep -q "restored and checked" $C/out.txt && [ "$(sha $C/rec.img)" = "$STOCK_SHA" ]'
-ok "misc untouched, no restart, retired" '[ "$(misc0)" = "$MISC0_BEFORE" ] && ! restarted && retired'
+ok "the next start is Android, no restart, retired" '[ "$(misc0)" = "$Z32" ] && ! restarted && retired'
 
 echo "J. the write fails every time (worst case is reported, not hidden)"
 setup J stock; run HY300_FAIL_WRITE=always
 ok "stopped with the start-Android advice, no restart" '[ $RC = 1 ] && grep -q "start Android normally" $C/out.txt && ! restarted'
+
+echo "J2. the power goes in the middle of the write"
+setup J2 stock; run HY300_KILL_WRITE=1
+ok "recovery is half written" '! unchanged && [ "$(sha $C/rec.img)" != "$IMG_SHA" ]'
+ok "but the next start is Android, with nothing on the stick to run" '[ "$(misc0)" = "$Z32" ] && pending && ! restarted'
+ok "and Android's own recovery is safe on the stick" '[ "$(sha $SAVED)" = "$STOCK_SHA" ]'
 
 echo "K. recovery partition of another size"
 setup K stock; truncate -s 100000000 $C/rec.img; REC_BEFORE=$(sha $C/rec.img); run

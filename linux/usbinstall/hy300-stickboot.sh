@@ -10,13 +10,14 @@
 #   3. `recovery` must hold this projector's own Android recovery (an Android boot image with a ramdisk)
 #      or ours (@IMG_SHA_SHORT@); an older Linux image or anything else: refuse
 #   4. Android's: save it to the stick first (hy300-linux/stock-recovery-SERIAL.img, read twice, its sha256
-#      kept next to it), then write ours (hy300-linux/u3rec.img, sha256-checked) and read it back; on a
-#      mismatch write the saved copy back and stop
-#   5. clear the boot message (misc+0, 32 bytes) and read it back: AOSP recovery itself wrote
-#      "boot-recovery" there when it started, and a message left set makes every later start go to recovery
-#   6. disarm: txupdate.zip -> txupdate-pending.zip on the stick (our Linux renames it back once its
-#      desktop has run 60 s: /usr/local/sbin/hy300-stickboot-rearm), so a restart that does not reach
-#      Linux lands in Android with nothing to run, instead of Android -> recovery -> Android forever
+#      kept next to it)
+#   5. make the next start Android: clear the boot message (misc+0, 32 bytes; AOSP recovery wrote
+#      "boot-recovery" there when it started) and read it back, then disarm: txupdate.zip ->
+#      txupdate-pending.zip (our Linux renames it back once its desktop has run 60 s:
+#      /usr/local/sbin/hy300-stickboot-rearm). From here a power cut or a failed start ends in Android with
+#      nothing to run, and Android puts its own recovery back
+#   6. write ours (hy300-linux/u3rec.img, sha256-checked) and read it back; on a mismatch write the saved
+#      copy back and stop
 #   7. restart once into recovery through the boot-mode register (hy300-linux/reboot-recovery: the
 #      kernel's RESTART2 "recovery", not `reboot recovery`, whose AOSP init writes misc again)
 # Then U-Boot starts our kernel from `recovery` with our device tree, and our init mounts the stick's
@@ -37,7 +38,12 @@ MNT=""
 DIR=""
 say() { printf "ui_print %s\nui_print\n" "$*" >&"$FD"; echo "$(date +%T) $*" >> $LOG; }
 keep_log() { [ -n "$DIR" ] && cp $LOG "$DIR/stickboot-last.log" 2>/dev/null; sync; }
-retire() { [ -n "$MNT" ] && [ -f "$MNT/txupdate.zip" ] && mv "$MNT/txupdate.zip" "$MNT/txupdate-stopped-$(date +%Y%m%d-%H%M%S).zip"; sync; }
+retire() {
+	[ -n "$MNT" ] && for z in txupdate.zip txupdate-pending.zip; do
+		[ -f "$MNT/$z" ] && mv "$MNT/$z" "$MNT/txupdate-stopped-$(date +%Y%m%d-%H%M%S).zip"
+	done
+	sync
+}
 unmount_stick() { [ "$MNT" = /tmp/hy300stick ] && umount /tmp/hy300stick 2>/dev/null; sync; }
 die() { say "STOPPED: $*"; retire; keep_log; unmount_stick; exit 1; }
 sha() { sha256sum | cut -d' ' -f1; }
@@ -117,8 +123,25 @@ cp "$HELPER" /tmp/hy300-reboot-recovery 2>/dev/null && chmod 755 /tmp/hy300-rebo
 [ "$(sha < /tmp/hy300-reboot-recovery)" = "$HELPER_SHA" ] || die "reboot-recovery on the stick is not the one this package was built for"
 say "stick files checked (Linux image, restart helper)"
 
-# --- 4. recovery: Android's -> ours (checked); ours -> as it is; anything else -> refuse
+# --- 4. make the next start Android, whatever happens from here on. AOSP recovery wrote
+# "boot-recovery" into misc when it started; if the power went during the write below with that still
+# there, every later start would go to a half-written recovery. So first clear the message and read it
+# back, then disarm the package (Linux renames it back once its desktop is up). Android then starts
+# with nothing to run and rebuilds its own recovery.
+make_safe() {
+	dd if=/dev/zero of="$MISC" bs=32 count=1 conv=notrunc,fsync 2>/dev/null; sync; echo 3 > /proc/sys/vm/drop_caches 2>/dev/null
+	# sha256 of 32 zero bytes
+	[ "$(dd if="$MISC" bs=32 count=1 2>/dev/null | sha)" = 66687aadf862bd776c8fc18b8e9f8e20089714856ee233b3902a591d0d5f2925 ] || die "the boot message in misc did not clear"
+	say "boot message cleared (checked)"
+	[ -f "$MNT/txupdate.zip" ] && mv "$MNT/txupdate.zip" "$MNT/txupdate-pending.zip"
+	sync
+	[ -f "$MNT/txupdate.zip" ] && die "could not disarm txupdate.zip on the stick"
+	say "package disarmed until Linux is up (txupdate-pending.zip)"
+}
+
+# --- 5. recovery: Android's -> ours (checked); ours -> as it is; anything else -> refuse
 write_checked() {   # $1 = image of exactly RSIZE bytes; read back after
+	[ -n "$HY300_KILL_WRITE" ] && { dd if="$1" of="$REC" bs=1048576 count=6 conv=notrunc 2>/dev/null; kill -9 $$; }   # desk test: the power goes
 	dd if="$1" of="$REC" bs=1048576 conv=notrunc,fsync 2>/dev/null
 	[ -n "$HY300_FAIL_WRITE" ] && [ ! -e /tmp/hy300-failed ] && { printf X | dd of="$REC" bs=1 seek=4096 conv=notrunc 2>/dev/null; [ "$HY300_FAIL_WRITE" = once ] && : > /tmp/hy300-failed; }
 	sync; echo 3 > /proc/sys/vm/drop_caches 2>/dev/null
@@ -127,6 +150,7 @@ write_checked() {   # $1 = image of exactly RSIZE bytes; read back after
 NOW=$(rec_sha)
 if [ "$NOW" = "$IMG_SHA" ]; then
 	say "our Linux is already in recovery"
+	make_safe
 else
 	[ "$(dd if="$REC" bs=8 count=1 2>/dev/null)" = "ANDROID!" ] || die "recovery is not an Android boot image: refusing to touch it"
 	# our images carry no ramdisk (bytes 16-19 = 0, sha256 of four zero bytes): an older Linux from this
@@ -138,13 +162,14 @@ else
 	else
 		say "saving this projector's Android recovery to the stick"
 		dd if="$REC" of="$STOCK.tmp" bs=1048576 2>/dev/null || { rm -f "$STOCK.tmp"; die "could not save Android's recovery (stick full?)"; }
-		sync
+		sync; echo 3 > /proc/sys/vm/drop_caches 2>/dev/null      # read the stick, not the memory
 		a=$(sha < "$STOCK.tmp"); b=$(rec_sha)
 		[ "$a" = "$NOW" ] && [ "$b" = "$NOW" ] || { rm -f "$STOCK.tmp"; die "the saved copy does not match two reads of recovery: not writing"; }
 		mv "$STOCK.tmp" "$STOCK"; echo "$a  $(basename "$STOCK")" > "$STOCK.sha256"; sync
 		say "saved and checked ($a)"
 	fi
-	say "writing Linux into recovery"
+	make_safe
+	say "writing Linux into recovery: do not switch off"
 	if write_checked "$IMG"; then
 		say "Linux written and read back: OK"
 	else
@@ -153,19 +178,7 @@ else
 	fi
 fi
 
-# --- 5. the boot message: cleared and read back
-dd if=/dev/zero of="$MISC" bs=32 count=1 conv=notrunc,fsync 2>/dev/null; sync; echo 3 > /proc/sys/vm/drop_caches 2>/dev/null
-# sha256 of 32 zero bytes
-[ "$(dd if="$MISC" bs=32 count=1 2>/dev/null | sha)" = 66687aadf862bd776c8fc18b8e9f8e20089714856ee233b3902a591d0d5f2925 ] || die "the boot message in misc did not clear"
-say "boot message cleared (checked)"
-
-# --- 6. disarm until Linux proves it came up (it renames txupdate-pending.zip back)
-[ -f "$MNT/txupdate.zip" ] && mv "$MNT/txupdate.zip" "$MNT/txupdate-pending.zip"
-sync
-[ -f "$MNT/txupdate.zip" ] && die "could not disarm txupdate.zip on the stick"
-say "package disarmed until Linux is up (txupdate-pending.zip)"
-
-# --- 7. one restart into recovery = our Linux
+# --- 6. one restart into recovery = our Linux
 say "restarting into Linux (once). Stick out at the next power-on = Android."
 keep_log; unmount_stick
 ${HY300_TEST:+echo would-run} /tmp/hy300-reboot-recovery --restart-now

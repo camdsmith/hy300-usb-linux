@@ -201,5 +201,52 @@ ok "a laptop's own disk is not" '[ "$(lsfacts "256060514304  0       0 nvme   di
 ok "a loop device is not" '[ "$(lsfacts "77586432  0       0      loop  1" | cut -d"|" -f2)" = no ]'
 ok "the projector's built-in storage is not" '[ "$(lsfacts "7566524416 0 0 mmc    disk 1" | cut -d"|" -f2)" = no ]'
 
+echo "O. a computer that runs from a USB disk itself (stand-ins for lsblk, findmnt, diskutil and sudo)"
+B=$T/bin; mkdir -p "$B"
+printf '#!/bin/sh\necho "$FAKE_OS"\n' > "$B/uname"
+printf '#!/bin/sh\nexit 1\n' > "$B/sudo"
+cat > "$B/lsblk" <<'SH'
+#!/bin/sh
+case "$*" in
+*SIZE,RM,HOTPLUG*) echo "31016853504 1 1 usb disk 0";;
+*VENDOR,MODEL*) echo "SanDisk Ultra";;
+*NAME,TYPE*) echo "sda disk";;
+*"-nro MOUNTPOINT"*) printf "$FAKE_MOUNTS";;
+*) echo "sda 28.9G";;
+esac
+SH
+cat > "$B/diskutil" <<'SH'
+#!/bin/sh
+case "$*" in
+"info /") printf "   Part of Whole:             disk5\n   APFS Physical Store:       $FAKE_STORE\n";;
+"info disk4") cat "$FAKE_INFO";;
+"list external physical") echo "/dev/disk4 (external, physical):";;
+esac
+SH
+chmod +x "$B"/*
+# from OS [disk]: only Enter is typed at the question, so the furthest it gets is "stopped"
+from() { FAKE_OS=$1 FAKE_INFO=$T/stickinfo PATH="$B:$PATH" "$HERE/write-stick.sh" "$IMG" ${2:+"$2"} > "$T/out" 2>&1 <<< ""; RC=$?; }
+refused() { [ $RC = 1 ] && grep -q "refusing.*$1" "$T/out"; }
+asked() { [ $RC = 1 ] && grep -q "stopped: nothing written" "$T/out"; }
+export FAKE_MOUNTS FAKE_STORE=disk0s2
+FAKE_MOUNTS='\n/boot/efi\n/boot\n/home\n'; from Linux sda
+ok "a system on btrfs: refused" 'refused "computer is using it"'
+from Linux
+ok "and not offered when no disk is named" '[ $RC = 1 ] && grep -q "no USB stick found" $T/out'
+FAKE_MOUNTS='\n/boot\n/\n'; from Linux sda
+ok "an encrypted system: refused" 'refused "computer is using it"'
+FAKE_MOUNTS='\n/cdrom\n'; from Linux sda
+ok "a live stick: refused" 'refused "mounted at /cdrom"'
+FAKE_MOUNTS='\n[SWAP]\n'; from Linux sda
+ok "a disk used for swap: refused" 'refused "computer is using it"'
+FAKE_MOUNTS='\n\n'; from Linux sda
+ok "an ordinary stick, not mounted: goes on to the question" asked
+FAKE_MOUNTS='\n/media/ana/HY300STICK\n/run/media/ana/HY300LINUX\n'; from Linux sda
+ok "one the desktop has opened: goes on to the question" asked
+FAKE_STORE=disk4s2; from Darwin disk4
+ok "a Mac started from that disk: refused" 'refused "computer runs from"'
+FAKE_STORE=disk0s2; from Darwin disk4
+ok "a Mac started from its own disk: goes on to the question" asked
+
 echo "result: $pass passed, $fail failed"
 [ "$fail" = 0 ]

@@ -356,7 +356,7 @@ fi
 # A line on the projector's own screen when the kernel has a framebuffer console (card
 # kernel with the v7 tree); harmless otherwise.
 if [ -c /dev/tty1 ]; then
-	printf '\n\n  HY300 projector: mainline Linux %s, booted from the SD card\n  %s\n  Starting the desktop...\n\n' \
+	printf '\n\n  HY300 projector: Linux %s\n  %s\n  Starting the desktop...\n\n' \
 		"$(uname -r)" "$(cat /proc/device-tree/model 2>/dev/null | tr -d '\0')" > /dev/tty1 2>/dev/null
 	log "banner written to tty1"
 fi
@@ -383,7 +383,6 @@ part_dev() {   # $1 = GPT partition name on the eMMC (ff390000)
 restore_stock_recovery() {
 	ser=$(tr -d '\0' < /proc/device-tree/serial-number 2>/dev/null)
 	sr="$STICKDIR/hy300-linux/stock-recovery-$ser.img"
-	[ -f "$sr" ] || sr=$(ls "$STICKDIR"/hy300-linux/stock-recovery-*.img 2>/dev/null | head -n 1)
 	[ -f "$sr" ] && [ -f "$sr.sha256" ] || { log "UNINSTALL: no saved Android recovery on the stick: nothing done"; return 1; }
 	want=$(cut -d' ' -f1 "$sr.sha256")
 	[ "$(sha256sum "$sr" | cut -d' ' -f1)" = "$want" ] || { log "UNINSTALL: $(basename "$sr") fails its checksum: nothing done"; return 1; }
@@ -500,7 +499,7 @@ if [ "$STOCK" = 1 ]; then
 	elif [ "$INSTALLED" = 1 ]; then
 		PROMPT='\n  HY300: starting Linux from the internal storage (a USB stick with HY300LINUX is used first: %s s).\n'
 	else
-		PROMPT='\n  HY300: Linux started from the recovery partition.\n  Put the USB stick (hy300-linux/root.ext4) in the USB socket now: %s s left.\n'
+		PROMPT='\n  HY300: looking for the USB stick. Leave it in. (%s s, then back to Android)\n'
 	fi
 	if [ -e /sys/class/backlight/lamp/bl_power ] && grep -E '\|fan +\) out hi' /sys/kernel/debug/gpio > /dev/null 2>&1; then
 		t=$(cat /sys/class/thermal/thermal_zone0/temp 2>/dev/null)
@@ -617,6 +616,10 @@ if [ "$QTDESK" = 1 ] || { [ -n "$ROOTDEV" ] && [ "$(dd if="$ROOTDEV" bs=1 skip=1
 		blockdev --setro "$ROOTDEV"; blockdev --setro "$disk"
 		[ "$INSTALLED" = 1 ] && [ -c /dev/tty1 ] && { printf '\033c\n  HY300: Linux on the internal storage did not start.\n  Put the HY300 USB stick in, then switch off and on at the mains.\n\n'
 			tail -n 20 "$W/init.log"; } > /dev/tty1 2>/dev/null
+		if [ "$STOCK" = 1 ] && [ "$NOBCB" = 1 ] && [ "$WRAP" = 0 ]; then
+			[ -c /dev/tty1 ] && printf '\033c\n  HY300: the Linux part of the stick cannot be read. Restarting into Android.\n  Write the stick again.\n' > /dev/tty1 2>/dev/null
+			back_to_android "the root filesystem on $ROOTDEV did not mount"
+		fi
 	fi
 else
 	log "no Debian root (ext4 labelled $LABEL): no desktop"

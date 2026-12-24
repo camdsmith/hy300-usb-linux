@@ -8,16 +8,16 @@
 #
 # EVERYTHING ON THE STICK IS ERASED. To make a mistake hard, the script only accepts a disk
 # that the computer says is a USB or external, removable or ejectable disk of 7 GB to 300 GB,
-# never the disk the computer runs from. It shows what it found and makes you type the disk's
-# name before it writes. After writing it reads the stick back and compares it with the image
-# (scripts/stickio.py), then ejects it.
+# and never one the computer is using itself: the disk it runs from, a live stick, a home folder.
+# It shows what it found and makes you type the disk's name before it writes. After writing it
+# reads the stick back and compares it with the image (scripts/stickio.py), then ejects it.
 #
 # One thing on a used stick is kept: the copy of your projector's own Android recovery that the
 # first start saved there (hy300-linux/stock-recovery-SERIAL.img). It can be the only copy there
 # is, and the way back to Android needs it. The script copies it to ~/hy300-saved-recovery
 # (HY300_KEEP_DIR names another folder) before it writes, and puts it back on the stick after.
-# --check is for a stick that has just been written: one that has been used in a projector, or
-# has such a file put back, differs from the image in its first partition.
+# --check is for a stick that has just been written. Linux writes to the stick at every start, so
+# one that has been started in a projector always differs from the image, with nothing wrong.
 #
 # It needs python3, and your password once (sudo), because writing to a raw disk is
 # not allowed otherwise. Run it in a terminal on the computer the stick is plugged into.
@@ -106,20 +106,31 @@ candidates() {
 	test) echo teststick;;
 	esac
 }
-# the disk the computer itself runs from must never be offered
-system_disk() {
+# Why the computer itself needs this disk, or nothing. It must never be offered, whatever it is
+# running from: an ordinary disk, a live stick, an encrypted disk.
+in_use() {
+	local m
 	case "$OS" in
-	Darwin) diskutil info / 2>/dev/null | sed -n 's/^ *Part of Whole: *//p' | head -n 1;;
-	Linux) lsblk -no PKNAME "$(findmnt -no SOURCE / 2>/dev/null)" 2>/dev/null | head -n 1;;
+	Darwin)
+		# the system is on a made-up disk ("Part of Whole"); the real one is its "Physical Store"
+		diskutil info / 2>/dev/null | sed -n -e 's/^ *Part of Whole: *\(disk[0-9]*\).*/\1/p' -e 's/^ *APFS Physical Store: *\(disk[0-9]*\).*/\1/p' |
+			grep -qx "$1" && echo "it is the disk this computer runs from"
+		;;
+	Linux)
+		# everything mounted from the disk or from anything on it, except where a desktop or a person
+		# puts a USB stick
+		m=$(lsblk -nro MOUNTPOINT "/dev/$1" 2>/dev/null | grep -v '^$' | grep -vE '^(/media|/run/media|/mnt)(/|$)' | head -n 1)
+		[ -z "$m" ] || echo "this computer is using it (mounted at $m)"
+		;;
 	esac
 }
 human() { awk -v b="$1" 'BEGIN { printf "%.1f GB", b / 1e9 }'; }
 # why a disk is not acceptable, or nothing if it is
 objection() {
-	local f bytes usb removable
+	local f bytes usb removable used
 	f=$(facts "$1") || { echo "the computer knows no disk called $1"; return; }
 	IFS='|' read -r bytes usb removable _ <<< "$f"
-	[ "$1" != "$(system_disk)" ] || { echo "it is the disk this computer runs from"; return; }
+	used=$(in_use "$1"); [ -z "$used" ] || { echo "$used"; return; }
 	[ "$usb" = yes ] || { echo "it is not a writable USB disk"; return; }
 	[ "$removable" = yes ] || { echo "it is not marked removable"; return; }
 	[ "$bytes" -ge "$MIN" ] || { echo "it is smaller than 7 GB"; return; }
@@ -131,7 +142,7 @@ if [ -z "$DISK" ]; then
 	for d in $(candidates); do [ -z "$(objection "$d")" ] && found+=("$d"); done
 	[ ${#found[@]} -gt 0 ] || die "no USB stick found (7 GB to 300 GB, removable). Plug one in, or try another socket."
 	echo "USB sticks found:"
-	for d in "${found[@]}"; do IFS='|' read -r b _ _ n <<< "$(facts "$d")"; echo "  $d   $(human "$b")   $n"; done
+	for d in "${found[@]}"; do f=$(facts "$d"); IFS='|' read -r b _ _ n <<< "$f"; echo "  $d   $(human "$b")   $n"; done
 	if [ ${#found[@]} = 1 ]; then DISK=${found[0]}; else
 		printf 'Which one? '; read -r DISK; DISK=${DISK#/dev/}
 		case " ${found[*]} " in *" $DISK "*) ;; *) die "$DISK is not in that list: nothing written";; esac
@@ -139,7 +150,7 @@ if [ -z "$DISK" ]; then
 fi
 why=$(objection "$DISK")
 [ -z "$why" ] || die "refusing $DISK: $why. Nothing written."
-IFS='|' read -r BYTES _ _ NAME <<< "$(facts "$DISK")"
+f=$(facts "$DISK"); IFS='|' read -r BYTES _ _ NAME <<< "$f"
 
 case "$OS" in
 Darwin) RAW="/dev/r$DISK";;
@@ -313,7 +324,9 @@ keep_saved
 echo "Writing. This takes several minutes ..."
 unmount
 START=$(date +%s)
-$SUDO python3 "$IO" write "$IMAGE" "$RAW" || die "THE WRITE FAILED. The stick is not usable as it is: try again, or try another stick.${KEPT:+ The saved Android recovery is safe in $SAVED_DIR.}"
+$SUDO python3 "$IO" write "$IMAGE" "$RAW"; rc=$?
+[ "$rc" != 3 ] || die "stopped: nothing written"           # it was still in use: see the line above
+[ "$rc" = 0 ] || die "THE WRITE FAILED. The stick is not usable as it is: try again, or try another stick.${KEPT:+ The saved Android recovery is safe in $SAVED_DIR.}"
 # the desk test's stand-in for the erasing; HY300_STICK_TEST_FAT_GONE=1: and the partition cannot be opened after
 [ "$OS" = test ] && [ -n "$TESTFAT" ] && rm -rf "$TESTFAT/hy300-linux" && [ "${HY300_STICK_TEST_FAT_GONE:-}" = 1 ] && rm -rf "$TESTFAT"
 sync

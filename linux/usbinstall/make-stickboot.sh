@@ -49,15 +49,23 @@ python3 -I "$TOP/scripts/otazip.py" verify "$S/txupdate.zip" --cert "$CERT" | ta
 cat > "$S/README-STICKBOOT.txt" <<'EOF'
 Linux for the HY300 projector (the Rockchip RK3326 version, TXCZ board).
 
-To start Linux: put this stick in the projector, switch it on and press power as usual.
-Android starts and says "System update", then the projector restarts twice. It takes about
-two and a half minutes to reach the Linux desktop.
+To start Linux: start the projector as usual and wait for Android's home screen. Then plug
+this stick in. Android says "System update" and the projector restarts twice. It takes about
+two and a half minutes to reach the Linux desktop. If nothing happens within a minute, pull
+the stick out and push it back in.
 
-To get Android back: pull the stick out, or switch the projector on without it. Android puts
-its own recovery back by itself.
+To get Android back: pull the stick out. The projector restarts into Android by itself.
 
 If the stick decides not to go ahead, it renames txupdate.zip to txupdate-stopped-*.zip, so it
-cannot try again in a loop, and writes the reason to hy300-linux/stickboot-last.log.
+cannot try again in a loop, and writes the reason to hy300-linux/stickboot-last.log. If it is
+called txupdate-pending.zip, a start was cut short: rename it to txupdate.zip to try again.
+
+If you installed Linux on the projector, hy300-android in a terminal brings Android back.
+
+The programs on this stick are free software under the GPL and other licences. The guide, and
+where to get the source code: https://github.com/camdsmith/hy300-usb-linux
+The Wi-Fi chip's firmware files (SWT6621S_*, sv6160lite.nvbin) are copyright Seekwave Technology
+and come without a stated licence.
 EOF
 (cd "$S" && find . -type f ! -name SHA256SUMS ! -name '.*' | sort | xargs shasum -a 256 > SHA256SUMS)
 cat "$S/SHA256SUMS"

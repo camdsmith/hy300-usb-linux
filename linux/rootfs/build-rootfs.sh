@@ -6,7 +6,7 @@
 #            overlay/ (the settings and tools copied over it)
 #   /wifi    optional: the Seekwave Wi-Fi modules and firmware (linux/wifi/build-swt6621s.sh)
 #   /hdmiin  optional: the HDMI input driver (linux/hdmiin/build.sh)
-#   /out     the result: root.ext4 (labelled HY300LINUX), root.ext4.gz, SHA256SUMS, manifest.txt, apt.log
+#   /out     the result: root.ext4 (labelled HY300LINUX), SHA256SUMS, manifest.txt, apt.log
 #   AUTHKEY  optional: one ssh public key for root. SRC_REV, optional, is only written into manifest.txt.
 # The image has about 1 GiB free but is never larger than 3.8 GiB, so it fits an 8 GB stick with room to
 # spare: if the packages need more, the free space shrinks (to 256 MiB at least), never the packages. It fails if the
@@ -26,7 +26,9 @@ trap 'cp "$R"/debootstrap/debootstrap.log /out/debootstrap.log 2>/dev/null || tr
 debootstrap --variant=minbase trixie "$R" http://deb.debian.org/debian
 mount -t proc proc "$R/proc"; mount -o bind /dev "$R/dev"; mount -t sysfs sysfs "$R/sys"
 trap 'umount "$R/proc" "$R/dev" "$R/sys" 2>/dev/null || true' EXIT
+printf 'deb http://deb.debian.org/debian%s main\n' ' trixie' ' trixie-updates' '-security trixie-security' > "$R/etc/apt/sources.list"
 chroot "$R" apt-get -q update
+chroot "$R" env DEBIAN_FRONTEND=noninteractive apt-get -q -y upgrade > /out/apt-upgrade.log 2>&1 || { tail -30 /out/apt-upgrade.log; exit 1; }
 PKGS=$(grep -v '^[[:space:]]*#' /src/packages.txt | tr -s ' \t' '\n' | sed '/^$/d')
 # shellcheck disable=SC2086
 chroot "$R" env DEBIAN_FRONTEND=noninteractive apt-get -q install -y --no-install-recommends $PKGS \
@@ -38,7 +40,8 @@ for p in $PKGS; do
 done
 [ -z "$miss" ] || { echo "listed but not installed:$miss"; exit 1; }
 umount "$R/proc" "$R/dev" "$R/sys"
-cp -a /src/overlay/. "$R/"
+# everything as root's, whoever owns the checkout, and without touching the folders that are there
+tar -C /src/overlay --owner=0 --group=0 --numeric-owner --mode=u=rwX,go=rX -cf - . | tar -C "$R" --no-overwrite-dir -xpf -
 # Built-in Wi-Fi and Bluetooth (Seekwave SWT6621S): the modules must come from the same kernel build
 # as the kernel on the stick (vermagic).
 if [ -d /wifi ] && ls /wifi/*.ko >/dev/null 2>&1; then
@@ -61,6 +64,8 @@ if [ -f /hdmiin/rk628-hdmiin.ko ]; then
 fi
 echo hy300 > "$R/etc/hostname"
 printf '127.0.0.1 localhost\n127.0.1.1 hy300\n' > "$R/etc/hosts"
+# debootstrap copied the DNS settings of the computer this runs on; the projector writes its own
+: > "$R/etc/resolv.conf"
 mkdir -p "$R/root/.ssh" && chmod 700 "$R/root/.ssh"
 [ -n "${AUTHKEY:-}" ] && echo "$AUTHKEY" > "$R/root/.ssh/authorized_keys" && chmod 600 "$R/root/.ssh/authorized_keys"
 # Wi-Fi settings, if a wpa_supplicant file is mounted at /wificonf (build-all.sh WIFI_CONF=FILE):
@@ -73,15 +78,23 @@ if [ -f /wificonf ]; then
 	install -m 600 /wificonf "$R/etc/wpa_supplicant/wpa_supplicant-wlan0.conf"
 	WIFI_IN=1
 fi
-rm -f "$R"/etc/ssh/ssh_host_*            # made on the projector at first start
+# The ssh host keys and the machine's own ID are made on the projector at its first start
+# (hy300-desktop-start): in the image they would be the same for everybody.
+rm -f "$R"/etc/ssh/ssh_host_* "$R/var/lib/dbus/machine-id"
+: > "$R/etc/machine-id"
+ln -s /etc/machine-id "$R/var/lib/dbus/machine-id"
 chroot "$R" passwd -l root >/dev/null
 chroot "$R" apt-get clean
 rm -rf "$R"/var/lib/apt/lists/*
 mkdir -p /out
-rm -f "/out/$NAME.ext4" "/out/$NAME.ext4.gz"
+rm -f "/out/$NAME.ext4"
 bad=$(cd "$R" && ls -d etc/ssh/ssh_host_* etc/hy300/vnc/passwd root/.*history home/*/.*history \
 	var/cache/apt/*.bin var/cache/apt/archives/*.deb 2>/dev/null || true)
 [ -z "$bad" ] || { echo "must not be in the image:" $bad; exit 1; }
+bad=$(find "$R/root" "$R/etc" "$R/usr" ! -uid 0 | sed -n 1,3p)
+[ -z "$bad" ] || { echo "not owned by root in the image:" $bad; exit 1; }
+[ ! -s "$R/etc/machine-id" ] || { echo "a machine ID is in the image"; exit 1; }
+[ ! -s "$R/etc/resolv.conf" ] || { echo "DNS settings are in the image"; exit 1; }
 [ "$(cat "$R/etc/hostname")" = hy300 ] || { echo "hostname is not hy300"; exit 1; }
 [ -z "${AUTHKEY:-}" ] || [ "$(grep -c . "$R/root/.ssh/authorized_keys")" = 1 ] || { echo "authorized_keys is not one key"; exit 1; }
 # Size: the content plus ~1 GiB of free blocks. A first image measures the filesystem's own
@@ -111,8 +124,7 @@ fi
 [ "$(stat -c %s "$I")" -lt 4294967296 ] || { echo "image is not under 4 GiB (FAT32)"; exit 1; }
 e2fsck -fn "$I" > /work/fsck.log 2>&1 || { cat /work/fsck.log; echo "e2fsck -fn not clean"; exit 1; }
 cp "$I" "/out/$NAME.ext4"
-gzip -n -c "$I" > "/out/$NAME.ext4.gz"
-( cd /out && sha256sum "$NAME.ext4" "$NAME.ext4.gz" > SHA256SUMS )
+( cd /out && sha256sum "$NAME.ext4" > SHA256SUMS )
 # The manifest: what is in the image and how big it is.
 dpkg_l=$(chroot "$R" env COLUMNS=200 dpkg -l)
 manual=$(chroot "$R" apt-mark showmanual)
@@ -126,7 +138,7 @@ rblocks=$(dumpe2fs -h "$I" 2>/dev/null | awk -F: '/^Reserved block count/{gsub(/
 	echo "overlay:      $(cd /src/overlay && find . -type f | wc -l) files from linux/rootfs/overlay"
 	echo "debian:       trixie $(cat "$R/etc/debian_version"), arm64, deb.debian.org"
 	echo "label:        $LABEL (ext4, 4096-byte blocks)"
-	echo "image:        $NAME.ext4 $(stat -c %s "$I") bytes ($size MiB); gzipped $(stat -c %s "/out/$NAME.ext4.gz") bytes"
+	echo "image:        $NAME.ext4 $(stat -c %s "$I") bytes ($size MiB)"
 	echo "size cap:     3.8 GiB = $MAX MiB: $margin"
 	echo "tree:         $used MiB (du -sm)"
 	echo "filesystem:   $blocks blocks; used $(( (blocks - fblocks) * 4096 / 1048576 )) MiB; free $(( fblocks * 4096 / 1048576 )) MiB (of which $(( rblocks * 4096 / 1048576 )) MiB reserved for root)"
@@ -140,7 +152,7 @@ rblocks=$(dumpe2fs -h "$I" 2>/dev/null | awk -F: '/^Reserved block count/{gsub(/
 	fi
 	if [ -n "${AUTHKEY:-}" ]; then echo "ssh:          root by key only, $(chroot "$R" ssh-keygen -lf /root/.ssh/authorized_keys | awk '{print $1, $2, $NF}')"
 	else echo "ssh:          no key in the image (add one to /root/.ssh/authorized_keys to log in; passwords are off)"; fi
-	echo "              no host keys in the image: hy300-desktop-start runs ssh-keygen -A at first start"
+	echo "              no host keys in the image: with a key in place they are made at the first start"
 	if [ "$WIFI_IN" = 1 ]; then
 		echo "wifi:         settings for one network built in (a private image: do not share it)"
 		echo "not included: VNC password, ssh host keys, shell history, apt lists and caches"

@@ -10,7 +10,7 @@ The HY300 is one of those cheap mini projectors that runs Android. This project 
 ordinary Linux desktop instead, straight off a USB stick.
 
 You don't solder anything, you don't open the case and you don't need a cable to a computer. You
-write one image to a USB stick, plug it in and switch the projector on. Pull the stick out and it is
+write one image to a USB stick, start the projector and plug the stick in. Pull the stick out and it is
 the same Android projector it was before.
 
 <p align="center">
@@ -31,9 +31,10 @@ This works on the version with a **Rockchip RK3326** (or RK3326S) chip, on the b
 calls **TXCZ**, running **Android 12**. The version with an Allwinner H713 chip is a different
 machine inside, and this will not run on it.
 
-You don't have to open the projector to find out which one you have. The stick checks for itself.
-If it is the wrong projector, nothing is written to it, and the stick leaves a note saying why in
-`hy300-linux/stickboot-last.log`.
+You don't have to open the projector to find out which one you have. Plug the stick in: on the
+wrong projector nothing is written to it. Most will not react at all, because only this version's
+Android looks for the stick. One that reacts but has a different board goes back to Android, and the
+stick holds a note saying why in `hy300-linux/stickboot-last.log`.
 
 ## What you need
 
@@ -51,15 +52,26 @@ If it is the wrong projector, nothing is written to it, and the stick leaves a n
 2. Write it to the stick with [balenaEtcher](https://etcher.balena.io) or Raspberry Pi Imager.
    If you have this repository on a Mac or a Linux computer, `scripts/write-stick.sh IMAGE` does
    it from a terminal and reads the stick back afterwards to check it
-   ([more below](#writing-the-stick-from-a-terminal)).
+   ([more below](#writing-the-stick-from-a-terminal)). If Windows then says that you need to format
+   the disk before you can use it, press Cancel: that is the Linux part of the stick, which Windows
+   cannot read.
 3. Start the projector as you normally would and wait for Android's home screen. Then plug the
    stick in.
 4. Wait. Android says **System update**. The projector restarts and says **Installing system
    update**, then restarts once more into Linux. It takes about two and a half minutes from the
-   stick going in to the desktop.
+   stick going in to the desktop. **Do not switch the projector off while it says Installing
+   system update.** If the power does go at that moment, the next start should be Android, which
+   repairs itself.
 
 If nothing happens within a minute of plugging the stick in, pull it out and push it back in.
-Android's updater does not always notice the stick the first time.
+Android's updater does not always notice the stick the first time. If a freshly written stick still
+does nothing after a few tries, yours is most likely a different version.
+
+Leave the stick in for two minutes after the desktop first appears. If a start is cut short before
+that, the stick switches itself off and Android ignores it. To switch it on again, put it in a
+computer, open the small partition (`HY300STICK`) and rename `txupdate-pending.zip` to
+`txupdate.zip`. If the file is called `txupdate-stopped-...zip`, the stick refused to go on:
+`hy300-linux/stickboot-last.log` says why, and the same renaming lets you try again.
 
 The first time, it also copies your projector's own recovery software onto the stick (about
 113 MB). That copy is the backup: it can be put back if a write ever goes wrong.
@@ -69,13 +81,14 @@ straight over to it and the **Installing system update** step does not appear.
 
 ### Getting back to Android
 
-Pull the stick out. The projector restarts into Android by itself. Switching it off and starting it
-without the stick does the same.
+Pull the stick out. The projector restarts into Android by itself. Switching it off at the wall and
+starting it without the stick does the same. (At the wall, because the remote's power button does
+nothing while Linux is running.)
 
 ### Wi-Fi
 
 Open a terminal and type `hy300-wifi`. It asks for your network's name and password. The password
-is saved on the stick and nowhere else.
+is saved on the stick and nowhere else. It says `Connected` when it has worked.
 
 ### Installing it on the projector (experimental)
 
@@ -89,19 +102,22 @@ USB socket is free for a keyboard or mouse. Start from the stick, open a termina
   stick instead, so keep the stick: it is the way in if the installed system ever fails to start.
 - `hy300-android` brings Android back: it puts Android's own recovery back and has it reset its
   data, so Android starts as new and the installed Linux is gone. **That has been done once, on
-  one projector.** If it ever fails, getting Android back needs a USB cable to a computer and
+  one projector.** Do not switch the projector off while it runs. If it ever fails, getting Android back needs a USB cable to a computer and
   Rockchip's tools, so only install if you could live with that.
 
 ### Using it from another computer
 
 `hy300-vnc-password` sets a password and turns on screen sharing (VNC), so you can see and control
-the projector's desktop from another computer on your network. Read the
+the projector's desktop from another computer on your network. On a Mac, choose Go, Connect to Server
+in the Finder and enter `vnc://hy300.local`; elsewhere give a VNC viewer the address `hy300.local`. It
+comes back at every start; to turn it off, delete `/etc/hy300/vnc/passwd` and restart. Read the
 [security notes](#security-notes) before you turn it on.
 
 ### If it gets too hot
 
-If the chip reaches 80 °C, Linux turns the lamp off and stops. The projector stays dark until you
-switch it off at the wall and on again. The fan normally keeps it well under that.
+If the chip gets hotter than 75 °C, Linux turns the lamp off and lights it again once the chip is
+below 65 °C, so give it a few minutes. If it still reaches 80 °C, the projector stops and stays dark
+until you switch it off at the wall and on again. The fan normally keeps it well under that.
 
 ## What works and what doesn't
 
@@ -144,7 +160,8 @@ Not working yet:
 
 - sound from the HDMI input (see `linux/hdmiin/`)
 - the remote's power button and three of its other buttons
-- the clock, until Wi-Fi connects (the projector has no clock battery)
+- the clock, until Wi-Fi connects (the projector has no clock battery). After that it shows UTC until
+  you set your time zone: right-click the clock, Properties
 
 Under the bonnet it is mainline Linux 6.18, Debian 13 and the Xfce desktop, with the panfrost
 driver for the Mali-G31 graphics chip and a Seekwave SWT6621S for Wi-Fi.
@@ -180,19 +197,21 @@ and it never accepts passwords.
 
 1. The projector's Android has a USB updater (`txcz_ota`) that watches for a stick. If it finds a
    `txupdate.zip` signed with a key it trusts, it installs it without asking: it sets a "start
-   recovery next" message in `misc` and restarts. The keys it trusts are the publicly known
-   Android test keys, so anyone can sign a package for it.
+   recovery next" message in `misc` and restarts. The key it trusts is the test key from
+   Rockchip's Android SDK, whose private half has been public for years
+   ([more below](#the-signing-key)), so anyone can sign a package for it.
 2. If the recovery area holds Android's own recovery (the first time, or once Android has had a
    few minutes to put it back), that recovery runs the package
    (`linux/usbinstall/hy300-stickboot.sh`) as root. The package checks the board, finds the stick,
-   saves the projector's recovery the first time, writes the Linux kernel into `recovery`, reads it
-   back and clears the message. The board check is the firmware's name, the board's name, its fan
+   saves the projector's recovery the first time and clears the message, so that the next start is
+   Android if anything goes wrong from here. Then it writes the Linux kernel into `recovery` and
+   reads it back. The board check is the firmware's name, the board's name, its fan
    line, and that the projector's own settings run the Wi-Fi chip's pins at 1.8 V. This Linux sets
    those pins to 1.8 V, and a wrong pin voltage can damage a processor, so a projector that says
    anything else is left alone.
-3. The package then renames itself to `txupdate-pending.zip`, so it cannot run twice in a row, and
-   restarts once into `recovery` through the chip's boot-mode register. It does not use Android's
-   `reboot recovery` command. That command leaves a boot message behind that would send every later
+3. Before that write the package also renames itself to `txupdate-pending.zip`, so it cannot run
+   twice in a row. After the write it restarts once into `recovery` through the chip's boot-mode
+   register. It does not use Android's `reboot recovery` command. That command leaves a boot message behind that would send every later
    start to recovery.
 4. If the recovery area already holds the Linux kernel from last time, steps 2 and 3 do not
    happen. The restart in step 1 lands in Linux directly, and its startup script clears the
@@ -261,20 +280,24 @@ scripts/write-stick.sh some-image.img.xz       # another image
 scripts/write-stick.sh --check IMAGE DISK      # only compare a stick with an image
 ```
 
-It works on macOS and Linux and needs python3 and your password (sudo). It only accepts a
-removable USB disk of 7 GB to 300 GB, never the disk the computer runs from, shows the stick it
-found and makes you type its name before anything is erased. After writing it reads the stick
+It is made for macOS and Linux; so far it has only written real sticks on a Mac. It needs python3 and
+your password (sudo). It only accepts a removable USB disk of 7 GB to 300 GB, never one the computer
+is using itself, shows the stick it found and makes you type its name before anything is erased. After writing it reads the stick
 back and compares it with the image, area by area. A Mac mounts the stick the moment the write
 ends and changes a few sectors of the small partition's bookkeeping; the check allows for that
 and says so.
 
-Writing over a stick you have already used: the first start saved a copy of your projector's
-own Android recovery on the stick (`hy300-linux/stock-recovery-SERIAL.img`), and the way back to
-Android needs it. The script copies that file to `~/hy300-saved-recovery` on the computer before
-it writes and puts it back on the stick afterwards, checking it both times. balenaEtcher and
-Raspberry Pi Imager do not: copy that file off the stick yourself before you use them, and back
-into the stick's `hy300-linux` folder after. `--check` is for a stick that has just been
-written; one that has been used in a projector differs from the image in its first partition.
+Writing over a stick you have already used: the first start saved a copy of your projector's own
+Android recovery on the stick, as two files in `hy300-linux`: `stock-recovery-SERIAL.img` and
+`stock-recovery-SERIAL.img.sha256`. If you have installed Linux on the projector, the way back to
+Android needs both. The script copies them to `~/hy300-saved-recovery` on the computer before it
+writes and puts them back on the stick afterwards, checking them both times. balenaEtcher and
+Raspberry Pi Imager do not: copy both files off the stick yourself before you use them, and back
+into the stick's `hy300-linux` folder after.
+
+`--check` is for a stick that has just been written. Linux writes to the stick at every start, so one
+that has been started in a projector always differs, and the check then says NOT GOOD although
+nothing is wrong with it.
 
 How far this is tested: it has written a real stick twice, a 16 GB SanDisk on a Mac (3.9 GB in
 about six minutes each time, read back and good). The keeping and putting back of a saved Android
@@ -291,7 +314,9 @@ linux/qemu-smoke.sh stick out/kernel/Image
 linux/qemu-smoke.sh desktop out/kernel/Image
 
 # the package script against stand-in partitions. It needs an Android recovery image of your own
-# projector as stock.img and an older recovery image of this project as old.img (neither is in the repo).
+# projector as stock.img: the stock-recovery-SERIAL.img from a stick you have used will do. For old.img
+# change a copy of the image you built:
+#   cp out/u3rec.img old.img && printf X | dd of=old.img bs=1 seek=5000000 conv=notrunc
 docker run --rm --network none -v "$PWD/out/stickboot:/pkg:ro" -v "$PWD/linux/usbinstall:/src:ro" \
   -v "$PWD/stock.img:/stock.img:ro" -v "$PWD/old.img:/old.img:ro" hy300-build:arm64 sh /src/test-stickboot.sh
 

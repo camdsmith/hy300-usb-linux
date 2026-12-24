@@ -44,19 +44,23 @@ die() { echo "hy300-android: $*" >&2; pause; exit 1; }
 MISC=$(part misc) || die "no misc partition found"
 REC=$(part recovery) || die "no recovery partition found"
 DISK=${UD%p*}
-# the saved copy of Android's recovery: kept with the installed system, and on the stick
+# the saved copy of this projector's own Android recovery (a stick may hold other projectors' too):
+# kept with the installed system, and on the stick
+SER=$(tr -d '\0' < /proc/device-tree/serial-number 2>/dev/null)
+[ -n "$SER" ] || die "this projector's serial number cannot be read, so its saved Android recovery cannot be told apart: nothing done"
+N=stock-recovery-$SER.img
 SR=""
-for f in /var/lib/hy300/stock-recovery-*.img /mnt/stick/hy300-linux/stock-recovery-*.img /run/hy300-stickfat/hy300-linux/stock-recovery-*.img; do
+for f in "/var/lib/hy300/$N" "/mnt/stick/hy300-linux/$N" "/run/hy300-stickfat/hy300-linux/$N"; do
 	[ -f "$f" ] && [ -f "$f.sha256" ] && { SR=$f; break; }
 done
 if [ -z "$SR" ]; then
 	case "$root" in /dev/sd[a-z][0-9]*)
 		mkdir -p /run/hy300-stickfat
 		mountpoint -q /run/hy300-stickfat || mount -t vfat -o ro "${root%[0-9]*}1" /run/hy300-stickfat 2>/dev/null
-		for f in /run/hy300-stickfat/hy300-linux/stock-recovery-*.img; do [ -f "$f" ] && [ -f "$f.sha256" ] && { SR=$f; break; }; done;;
+		f="/run/hy300-stickfat/hy300-linux/$N"; [ -f "$f" ] && [ -f "$f.sha256" ] && SR=$f;;
 	esac
 fi
-[ -n "$SR" ] || die "no saved copy of Android's recovery found (looked in /var/lib/hy300 and on the stick): nothing done"
+[ -n "$SR" ] || die "no saved copy of this projector's Android recovery found ($N; looked in /var/lib/hy300 and on the stick): nothing done"
 want=$(cut -d' ' -f1 "$SR.sha256")
 [ "$(sha "$SR")" = "$want" ] || die "the saved Android recovery fails its checksum: nothing done"
 n=$(wc -c < "$SR")
@@ -71,26 +75,28 @@ if [ "$YES" != 1 ]; then
 	[ "$a" = ANDROID ] || { echo "Not confirmed: nothing done."; pause; exit 1; }
 fi
 
+# The order to reset goes in first: it means nothing to this Linux, and once Android's recovery is
+# back it must be there, or the projector would start that recovery for ever with nothing to do.
+echo "hy300-android: DO NOT SWITCH OFF until the projector restarts by itself"
+head -c 2048 /dev/zero > /run/hy300-bcb.bin
+printf 'boot-recovery' | dd of=/run/hy300-bcb.bin conv=notrunc 2>/dev/null
+printf 'recovery\n--wipe_data\n' | dd of=/run/hy300-bcb.bin bs=1 seek=64 conv=notrunc 2>/dev/null
+blockdev --setrw "$DISK"; blockdev --setrw "$MISC"
+dd if=/run/hy300-bcb.bin of="$MISC" bs=2048 count=1 conv=notrunc,fsync 2>/dev/null
+sync
+blockdev --setro "$MISC"
+echo 3 > /proc/sys/vm/drop_caches
+[ "$(dd if="$MISC" bs=2048 count=1 2>/dev/null | sha256sum)" = "$(sha256sum < /run/hy300-bcb.bin)" ] || die "the message to Android's recovery did not take: nothing else was changed, Linux still starts. Run this again."
+rm -f /run/hy300-bcb.bin
+
 echo "hy300-android: writing Android's recovery back"
-blockdev --setrw "$DISK"; blockdev --setrw "$REC"
+blockdev --setrw "$REC"
 dd if="$SR" of="$REC" bs=1048576 conv=fsync 2>/dev/null
 sync
 blockdev --setro "$REC"
 echo 3 > /proc/sys/vm/drop_caches
 back=$(dd if="$REC" bs=1048576 2>/dev/null | head -c "$n" | sha256sum | cut -d' ' -f1)
-[ "$back" = "$want" ] || die "the recovery partition does not read back as Android's recovery. Nothing else was changed: Linux still starts. Run this again."
-
-echo "hy300-android: telling Android's recovery to reset the data area"
-head -c 2048 /dev/zero > /run/hy300-bcb.bin
-printf 'boot-recovery' | dd of=/run/hy300-bcb.bin conv=notrunc 2>/dev/null
-printf 'recovery\n--wipe_data\n' | dd of=/run/hy300-bcb.bin bs=1 seek=64 conv=notrunc 2>/dev/null
-blockdev --setrw "$MISC"
-dd if=/run/hy300-bcb.bin of="$MISC" bs=2048 count=1 conv=notrunc,fsync 2>/dev/null
-sync
-blockdev --setro "$MISC"
-echo 3 > /proc/sys/vm/drop_caches
-[ "$(dd if="$MISC" bs=32 count=1 2>/dev/null | tr -d '\0')" = boot-recovery ] || die "the boot message did not take. Android's recovery is back in place; run this again."
-rm -f /run/hy300-bcb.bin
+[ "$back" = "$want" ] || die "the recovery partition does not read back as Android's recovery. DO NOT SWITCH OFF: run this again now."
 
 echo "hy300-android: restarting. Android's recovery erases the data area, then Android starts as new."
 echo "If a stick is in, take it out now."

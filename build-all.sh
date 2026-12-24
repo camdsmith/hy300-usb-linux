@@ -27,6 +27,10 @@
 #                                              scripts/wifi-settings.sh makes the file
 #   HY300_OTA_KEY=... HY300_OTA_CERT=...       optional: use your own copy of the test key instead
 set -euo pipefail
+# files named by the caller are looked up from where the caller is
+for v in WIFI_CONF HY300_OTA_KEY HY300_OTA_CERT; do
+	case "${!v:-}" in ""|/*) ;; *) printf -v "$v" '%s' "$PWD/${!v}";; esac
+done
 cd "$(dirname "${BASH_SOURCE[0]}")"; TOP=$PWD
 OUT=$TOP/out; mkdir -p "$OUT/dl" "$OUT/keys"
 STEPS=${STEPS:-kernel wifi rootfs package image}
@@ -55,7 +59,7 @@ fetch() {  # URL SHA256 FILE: download unless already there with the right hash
 has() { case " $STEPS " in *" $1 "*) return 0;; esac; return 1; }
 command -v docker >/dev/null || die "needs Docker"
 command -v curl >/dev/null || die "needs curl"
-docker info >/dev/null 2>&1 || die "Docker is installed but not running"
+docker info >/dev/null || die "cannot use Docker: it is not running, or your user may not use it (on Linux: sudo usermod -aG docker \$USER, then log in again)"
 HU=$(id -u); HG=$(id -g)
 case "$(uname -m)" in
 arm64|aarch64) TAG=hy300-build:arm64; NATIVE_ARM=1;;
@@ -70,6 +74,15 @@ run() {
 		bash -c 'rc=0; bash -c "$1" || rc=$?; chown -R "$HU:$HG" /w/out 2>/dev/null || true; exit $rc' _ "$*"
 }
 
+for s in $STEPS; do case "$s" in kernel|wifi|rootfs|package|image) ;; *) die "STEPS: there is no step called '$s' (kernel wifi rootfs package image)";; esac; done
+if has rootfs; then                                   # say now what would only show an hour later
+	[ -z "${WIFI_CONF:-}" ] || [ -f "$WIFI_CONF" ] || die "WIFI_CONF: no such file: $WIFI_CONF"
+	if [ "$NATIVE_ARM" = 0 ] && [ "$(docker run --rm --platform linux/arm64 "$BASE" uname -m)" != aarch64 ]; then
+		die "this x86-64 host cannot run arm64 containers. Usually that means: install qemu-user-static, then run again (Docker's own message is above)"
+	fi
+fi
+made_for() { [ "$(cat "$1" 2>/dev/null)" = "$(sha "$OUT/kernel/Image")" ]; }     # for the kernel now in out/?
+
 if has kernel; then
 	say "1/5 kernel and device tree (Linux 6.18.65, signature checked)"
 	linux/build-docker.sh
@@ -78,6 +91,7 @@ fi
 
 if has wifi; then
 	say "2/5 Seekwave SWT6621S Wi-Fi/Bluetooth modules and firmware"
+	rm -f "$OUT/kernel/modules-built-for"
 	fetch "https://api.github.com/repos/retro98boy/swt6621s/tarball/$SWT_COMMIT" "$SWT_SHA" "$SWT_TAR"
 	linux/wifi/build-swt6621s.sh "$SWT_TAR"
 	say "2/5 (second part) HDMI input driver"
@@ -92,16 +106,16 @@ if has rootfs; then
 	[ "$(cat "$OUT/kernel/modules-built-for" 2>/dev/null)" = "$(sha "$OUT/kernel/Image")" ] ||
 		die "the Wi-Fi and HDMI modules in out/kernel were built for another kernel build: run the wifi step after the kernel step"
 	if [ "$NATIVE_ARM" = 0 ]; then
-		[ "$(docker run --rm --platform linux/arm64 "$BASE" uname -m 2>/dev/null)" = aarch64 ] ||
-			die "this x86-64 host cannot run arm64 containers: install qemu-user-static (binfmt), then run again"
 		docker build --platform linux/arm64 -t hy300-build:arm64 -f linux/Dockerfile.arm64 linux
 	else
 		docker build -t hy300-build:arm64 -f linux/Dockerfile.arm64 linux
 	fi
 	rm -rf "$OUT/rootfs"; mkdir -p "$OUT/rootfs"
+	# An image with your own key or Wi-Fi settings in it is private: say so in BUILD-INFO.txt.
+	[ -z "${AUTHKEY:-}" ] || echo "an ssh key" >> "$OUT/rootfs/PRIVATE"
+	[ -z "${WIFI_CONF:-}" ] || echo "Wi-Fi settings" >> "$OUT/rootfs/PRIVATE"
 	WIFI_MOUNT=()
 	if [ -n "${WIFI_CONF:-}" ]; then
-		[ -f "$WIFI_CONF" ] || die "WIFI_CONF: no such file: $WIFI_CONF"
 		WIFI_MOUNT=(-v "$(cd "$(dirname "$WIFI_CONF")" && pwd)/$(basename "$WIFI_CONF"):/wificonf:ro")
 	fi
 	# the HDMI input driver goes in if the wifi step built it
@@ -112,11 +126,7 @@ if has rootfs; then
 		-v "$OUT/kernel/wifi:/wifi:ro" -e SRC_REV="$REV" ${AUTHKEY:+-e AUTHKEY} -e HU="$HU" -e HG="$HG" \
 		hy300-build:arm64 bash -c 'rc=0; bash /src/build-rootfs.sh || rc=$?; chown -R "$HU:$HG" /out 2>/dev/null || true; exit $rc'
 	(cd "$OUT/rootfs" && { sha256sum -c SHA256SUMS 2>/dev/null || shasum -a 256 -c SHA256SUMS; })
-	rm -f "$OUT/rootfs/root.ext4.gz"      # not used by the stick image; saves a gigabyte
-	# An image with your own key or Wi-Fi settings in it is private: say so in BUILD-INFO.txt.
-	rm -f "$OUT/rootfs/PRIVATE"
-	[ -z "${AUTHKEY:-}" ] || echo "an ssh key" >> "$OUT/rootfs/PRIVATE"
-	[ -z "${WIFI_CONF:-}" ] || echo "Wi-Fi settings" >> "$OUT/rootfs/PRIVATE"
+	sha "$OUT/kernel/Image" > "$OUT/rootfs/built-for"
 fi
 
 if has package; then
@@ -135,12 +145,15 @@ if has package; then
 		rm -rf out/stickboot
 		HY300_OTA_KEY=out/keys/testkey.pk8 HY300_OTA_CERT=out/keys/testkey.x509.pem \
 			linux/usbinstall/make-stickboot.sh out/stickboot out/u3rec.img"
+	sha "$OUT/kernel/Image" > "$OUT/stickboot/built-for"
 fi
 
 if has image; then
 	say "5/5 the stick image"
 	[ -f "$OUT/rootfs/root.ext4" ] || die "no out/rootfs/root.ext4 (run the rootfs step)"
 	[ -f "$OUT/stickboot/stick/txupdate.zip" ] || die "no out/stickboot (run the package step)"
+	made_for "$OUT/rootfs/built-for" || die "out/rootfs was not finished, or was made for another kernel build: run the wifi and rootfs steps"
+	made_for "$OUT/stickboot/built-for" || die "out/stickboot was not finished, or was made for another kernel build: run the package step"
 	rm -f "$OUT/hy300-usb-linux.img" "$OUT/hy300-usb-linux.img.xz"
 	run "$TAG" "set -e
 		scripts/make-stick-image.sh out/stickboot/stick out/rootfs/root.ext4 out/hy300-usb-linux.img
@@ -161,6 +174,7 @@ if has image; then
 		echo "reboot-recovery        $(sha "$OUT/stickboot/stick/hy300-linux/reboot-recovery")"
 		echo "root filesystem        $(sha "$OUT/rootfs/root.ext4")  root.ext4"
 		echo "signing certificate    serial $CERT_SERIAL, sha256 $(sha "$OUT/keys/testkey.x509.pem")"
+		echo "startup system         $(cat "$OUT/kernel/busybox-version.txt")"
 		echo "Debian packages        see out/rootfs/manifest.txt"
 	} > "$OUT/BUILD-INFO.txt"
 	say "done"

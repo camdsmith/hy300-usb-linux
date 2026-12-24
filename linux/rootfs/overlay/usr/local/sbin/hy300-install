@@ -51,13 +51,13 @@ mountpoint -q "$F" || mount -t vfat -o ro "${ROOT%[0-9]*}1" "$F" || die "cannot 
 SER=$(tr -d '\0' < /proc/device-tree/serial-number 2>/dev/null)
 SR="$F/hy300-linux/stock-recovery-$SER.img"
 [ -f "$SR" ] && [ -f "$SR.sha256" ] ||
-	die "the stick holds no saved copy of this projector's Android recovery (hy300-linux/stock-recovery-$SER.img). Without it there is no way back to Android: nothing done."
+	die "the stick holds no saved copy of this projector's Android recovery (hy300-linux/stock-recovery-$SER.img). Without it there is no way back to Android: nothing done. To make one: start Android without the stick, leave it on for ten minutes, start from this stick again, then run hy300-install again."
 [ "$(sha "$SR")" = "$(cut -d' ' -f1 "$SR.sha256")" ] || die "the saved Android recovery fails its checksum: nothing done"
 [ -f "$F/hy300-linux/u3rec.img" ] || die "the stick has no hy300-linux/u3rec.img"
 echo 3 > /proc/sys/vm/drop_caches
 n=$(wc -c < "$F/hy300-linux/u3rec.img")
 [ "$(dd if="$REC" bs=1048576 2>/dev/null | head -c "$n" | sha256sum | cut -d' ' -f1)" = "$(sha "$F/hy300-linux/u3rec.img")" ] ||
-	die "the recovery partition does not hold this stick's Linux kernel: nothing done"
+	die "the recovery partition does not hold this stick's Linux kernel: nothing done. Start Android without the stick, leave it on for ten minutes, start from this stick again, then run hy300-install again. (If Linux is already installed on this projector, run hy300-android first.)"
 
 need=$(df -k --output=used / | tail -n 1 | tr -d ' ')
 have=$(( $(blockdev --getsize64 "$UD") / 1024 ))
@@ -75,12 +75,25 @@ if [ "${1:-}" != --yes ]; then
 	[ "$a" = INSTALL ] || die "not confirmed: nothing done"
 fi
 
+# Before anything is erased: with this set, an install that is cut short still starts this kernel, and
+# that finds the stick. (If nothing was erased yet, the kernel clears it again and Android starts.)
+say "setting the boot message"
+head -c 2048 /dev/zero > /run/hy300-bcb.bin
+printf 'boot-recovery' | dd of=/run/hy300-bcb.bin conv=notrunc 2>/dev/null
+blockdev --setrw "$DISK"; blockdev --setrw "$MISC"
+dd if=/run/hy300-bcb.bin of="$MISC" bs=2048 count=1 conv=notrunc,fsync 2>/dev/null
+sync
+blockdev --setro "$MISC"
+echo 3 > /proc/sys/vm/drop_caches
+[ "$(dd if="$MISC" bs=32 count=1 2>/dev/null | tr -d '\0')" = boot-recovery ] || die "the boot message did not take: nothing else was changed"
+rm -f /run/hy300-bcb.bin
+
 say "making the filesystem"
 blockdev --setrw "$DISK"; blockdev --setrw "$UD"
 mke2fs -q -F -t ext4 -L HY300INT "$UD" || die "could not make the filesystem"
 mount -t ext4 -o rw,noatime "$UD" "$T" || die "the new filesystem does not mount"
 say "copying this system ($((need / 1024)) MiB), a few minutes"
-cp -ax / "$T"/ || die "the copy failed; the internal storage is left without a system, the stick still works"
+cp -ax / "$T"/ || die "the copy failed; the internal storage is left without a system. Start from the stick and run hy300-install again."
 mkdir -p "$T/var/lib/hy300"
 cp "$SR" "$SR.sha256" "$T/var/lib/hy300/" || die "could not keep the saved Android recovery with the installed system"
 [ "$(sha "$T/var/lib/hy300/$(basename "$SR")")" = "$(cut -d' ' -f1 "$SR.sha256")" ] || die "the kept copy of Android's recovery does not match"
@@ -89,18 +102,7 @@ date -u '+installed %Y-%m-%d %H:%M UTC from the stick' > "$T/etc/hy300/installed
 sync
 umount "$T" || die "could not unmount the new system"
 e2fsck -fn "$UD" > /run/hy300-install-fsck.log 2>&1 || die "the new filesystem does not check clean (see /run/hy300-install-fsck.log)"
-blockdev --setro "$UD"
-
-say "setting the boot message"
-head -c 2048 /dev/zero > /run/hy300-bcb.bin
-printf 'boot-recovery' | dd of=/run/hy300-bcb.bin conv=notrunc 2>/dev/null
-blockdev --setrw "$MISC"
-dd if=/run/hy300-bcb.bin of="$MISC" bs=2048 count=1 conv=notrunc,fsync 2>/dev/null
-sync
-blockdev --setro "$MISC"; blockdev --setro "$DISK"
-echo 3 > /proc/sys/vm/drop_caches
-[ "$(dd if="$MISC" bs=32 count=1 2>/dev/null | tr -d '\0')" = boot-recovery ] || die "the boot message did not take: the projector would start Android, whose data area now holds Linux. Run hy300-install again."
-rm -f /run/hy300-bcb.bin
+blockdev --setro "$UD"; blockdev --setro "$DISK"
 umount "$F"
 
 say "done. Switch off at the mains, take the stick out and switch on: Linux starts from the internal storage."

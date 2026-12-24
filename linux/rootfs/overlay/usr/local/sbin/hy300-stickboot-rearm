@@ -17,6 +17,28 @@ M=/run/hy300-stickfat
 NOTE=${HY300_TEST_NOTE:-/root/Desktop/STICK-NOT-READY.txt}
 mkdir -p "$M"
 
+# An armed stick makes Android leave "start recovery" in the projector's boot message, and Linux has to
+# clear it at the next start. So only arm the stick if Linux can see that message and it is clear now
+# (or if Linux is installed here, which keeps it set on purpose). Otherwise the projector could end up
+# starting Linux for ever, with or without the stick.
+part() {   # partition name on the internal storage (controller ff390000) -> device node
+	for p in /sys/class/block/mmcblk*p*; do
+		grep -qx "PARTNAME=$1" "$p/uevent" 2>/dev/null || continue
+		case "$(readlink -f "$p/../device")" in *ff390000*) echo "/dev/$(basename "$p")"; return 0;; esac
+	done
+	return 1
+}
+if [ -n "${HY300_TEST_DEVS:-}" ]; then MISC=${HY300_TEST_MISC:-}; else
+	MISC=$(part misc)
+	UD=$(part userdata) && [ "$(dd if="$UD" bs=1 skip=1144 count=8 2>/dev/null)" = HY300INT ] && MISC=installed
+fi
+if [ "$MISC" != installed ]; then
+	echo 3 > /proc/sys/vm/drop_caches 2>/dev/null
+	[ -n "$MISC" ] && [ "$(dd if="$MISC" bs=32 count=1 2>/dev/null | wc -c)" = 32 ] &&
+		[ -z "$(dd if="$MISC" bs=32 count=1 2>/dev/null | tr -d '\0')" ] ||
+		{ echo "$(date) the projector's boot message cannot be read or is not clear (${MISC:-no misc partition found}): not re-arming"; exit 0; }
+fi
+
 # one try on one partition: 0 = armed or nothing to arm, 1 = the rename failed
 arm() {
 	mount -t vfat -o rw,noatime "$1" "$M" 2>/dev/null || return 0
@@ -64,7 +86,8 @@ stick in, Android will start and will not offer the update that starts Linux.
 
 To fix it: plug the stick into a computer, open the small partition (HY300STICK)
 and rename the file  txupdate-pending.zip  to  txupdate.zip .
-Or restart Linux on the projector: it tries again a minute after the desktop is up.
+Or open a terminal now and type  hy300-stickboot-rearm : it tries again, and this
+note goes away after a minute or two if it worked.
 
 ($(date): the rename failed on$failed)
 EON

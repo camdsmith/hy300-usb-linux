@@ -18,8 +18,10 @@ files by hash before it uses them anyway.
 
 Exit status of compare: 0 good, 5 differs, 6 the disk gave fewer bytes than the image holds.
 """
+import errno
 import lzma
 import os
+import stat
 import struct
 import sys
 import zlib
@@ -174,9 +176,25 @@ def cmd_size(image):
     return 0
 
 
+def open_stick(path):
+    """Open the stick for writing. On Linux it is claimed for this script alone: the system refuses if
+    anything on it is mounted or otherwise in use, and nothing can mount it half way through. (A Mac
+    does the first of these for every disk.)"""
+    flags = os.O_RDWR
+    if sys.platform.startswith("linux") and stat.S_ISBLK(os.stat(path).st_mode):
+        flags |= os.O_EXCL
+    try:
+        return os.fdopen(os.open(path, flags), "r+b", buffering=0)
+    except OSError as e:
+        if e.errno != errno.EBUSY:
+            raise
+        print("This computer is still using %s: something on it is mounted, or a program has it open." % path)
+        sys.exit(3)
+
+
 def cmd_write(image, disk):
     done = 0
-    with open_image(image) as img, open(disk, "r+b", buffering=0) as out:
+    with open_image(image) as img, open_stick(disk) as out:
         while True:
             block = read_full(img, 4 * MIB)
             if not block:
@@ -263,7 +281,9 @@ def cmd_compare(image, disk):
               "stick written a moment ago it means a bad write: write it again.")
         return 5
     if not good:
-        print("RESULT: NOT GOOD. Write the stick again; if it fails twice, try another stick.")
+        print("RESULT: NOT GOOD. If this stick was written a moment ago, write it again; if it fails twice, "
+              "try another stick. If it has been started in a projector since then, this is expected and "
+              "says nothing about the stick.")
         return 5
     if bad_fat:
         print("RESULT: GOOD. Only the FAT's own bookkeeping differs, which a computer changes when it mounts the stick.")

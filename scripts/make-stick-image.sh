@@ -52,8 +52,8 @@ mbr[510:512] = b"\x55\xaa"
 with open(out, "r+b") as f:
     f.write(mbr)
 EOF
-dd if="$W/p1.img" of="$OUT" bs=1M seek=$((P1 / 2048)) conv=notrunc 2>/dev/null
-dd if="$ROOT" of="$OUT" bs=1M seek=$((P2 / 2048)) conv=notrunc 2>/dev/null
+dd if="$W/p1.img" of="$OUT" bs=1M seek=$((P1 / 2048)) conv=notrunc status=none
+dd if="$ROOT" of="$OUT" bs=1M seek=$((P2 / 2048)) conv=notrunc status=none
 # check: the package and the root are where the table says
 mdir -i "$OUT@@$((P1 * 512))" ::/hy300-linux >/dev/null || { echo "p1 not readable in the image"; exit 1; }
 [ "$(dd if="$OUT" bs=512 skip=$P2 count=4 2>/dev/null | dd bs=1 skip=1144 count=10 2>/dev/null)" = HY300LINUX ] || { echo "root not at p2"; exit 1; }

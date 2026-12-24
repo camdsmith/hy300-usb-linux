@@ -10,6 +10,7 @@ T=/t; mkdir -p $T/bin $T/mnt $T/other
 printf '#!/bin/sh\nexit ${PIDOF_RC:-0}\n' > $T/bin/pidof
 printf '#!/bin/sh\nexit 0\n' > $T/bin/sleep
 chmod 755 $T/bin/pidof $T/bin/sleep
+head -c 4096 /dev/zero > $T/misc                     # the projector's boot message, clear
 pass=0; fail=0
 ok() { if eval "$2"; then echo "  ok   $1"; pass=$((pass + 1)); else echo "  FAIL $1"; fail=$((fail + 1)); fi; }
 
@@ -23,7 +24,7 @@ stick() {
 	echo "$l"
 }
 has() { mount -t vfat -o ro "$1" $T/mnt 2>/dev/null; [ -e "$T/mnt/$2" ]; r=$?; umount $T/mnt 2>/dev/null; return $r; }
-run() { PATH=$T/bin:$PATH HY300_TEST_DEVS="$1" HY300_TEST_NOTE=$T/note.txt sh $S > $T/log.txt 2>&1; }
+run() { PATH=$T/bin:$PATH HY300_TEST_DEVS="$1" HY300_TEST_MISC="${MISC-$T/misc}" HY300_TEST_NOTE=$T/note.txt sh $S > $T/log.txt 2>&1; }
 
 echo "A. the package is waiting: it is renamed back"
 L=$(stick $T/a.img txupdate-pending.zip); rm -f $T/note.txt; run "$L"
@@ -64,6 +65,15 @@ echo "F. no desktop came up: the stick is left alone"
 L=$(stick $T/f.img txupdate-pending.zip); PIDOF_RC=1 run "$L"
 ok "txupdate-pending.zip still there" 'has "$L" txupdate-pending.zip'
 ok "log says not re-arming" 'grep -q "not re-arming" $T/log.txt'
+losetup -d "$L"
+
+echo "G. Linux cannot find the projector's boot message, or it is set: the stick is left alone"
+L=$(stick $T/g.img txupdate-pending.zip); MISC= run "$L"
+ok "not found: txupdate-pending.zip still there, and the log says why" 'has "$L" txupdate-pending.zip && grep -q "not re-arming" $T/log.txt'
+{ printf boot-recovery; head -c 4000 /dev/zero; } > $T/misc2; MISC=$T/misc2 run "$L"
+ok "set: the same" 'has "$L" txupdate-pending.zip && grep -q "not clear" $T/log.txt'
+MISC=installed run "$L"
+ok "set because Linux is installed: renamed back" 'has "$L" txupdate.zip'
 losetup -d "$L"
 
 echo "result: $pass passed, $fail failed"

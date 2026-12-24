@@ -3,6 +3,9 @@
  * Copyright (C) 2020 Rockchip Electronics Co., Ltd.
  *
  * Author: Shunqing Chen <csq@rock-chips.com>
+ *
+ * Changed on 23 December 2026 for the HY300 projector (mainline Linux 6.18). README.md in this
+ * folder lists the changes.
  */
 
 #include <linux/delay.h>

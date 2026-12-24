@@ -29,8 +29,9 @@ step() { printf '\n=== %s ===\n' "$*"; }
 
 step "1. kernel $KVER: download, check the signature, apply linux/patches"
 cd "$B/dl"
-[ -f "linux-$KVER.tar.xz" ] || wget -q "https://cdn.kernel.org/pub/linux/kernel/v6.x/linux-$KVER.tar.xz"
-[ -f "linux-$KVER.tar.sign" ] || wget -q "https://cdn.kernel.org/pub/linux/kernel/v6.x/linux-$KVER.tar.sign"
+for f in "linux-$KVER.tar.xz" "linux-$KVER.tar.sign"; do     # a cut-off download must not look finished
+	[ -f "$f" ] || { wget -q -O "$f.part" "https://cdn.kernel.org/pub/linux/kernel/v6.x/$f" && mv "$f.part" "$f"; } || { echo "download failed: $f"; exit 1; }
+done
 export GNUPGHOME="$B/gnupg"
 mkdir -p -m 700 "$GNUPGHOME"
 gpg --batch --auto-key-locate clear,wkd --locate-keys gregkh@kernel.org >/dev/null 2>&1 || true
@@ -39,14 +40,13 @@ xz -cd "linux-$KVER.tar.xz" | gpg --batch --status-fd 1 --verify "linux-$KVER.ta
 fpr=$(awk '/VALIDSIG/ {print $3}' "$B/gpg-status.txt")
 [ "$fpr" = "$STABLE_FPR" ] || { cat "$B/gpg-status.txt"; echo "SIGNED BY $fpr, NOT THE PINNED STABLE KEY"; exit 1; }
 echo "good signature from $fpr; tarball sha256 $(sha256sum "linux-$KVER.tar.xz" | cut -d' ' -f1)"
-[ -d "$K" ] || tar -C "$B" -xf "linux-$KVER.tar.xz"
-# A changed patch gets a fresh source tree and fresh objects: unpacked files keep the tarball's old
-# dates, so make would otherwise keep objects built from the old patch.
-psum=$(cat "$SRC"/patches/*.py | sha256sum | cut -d' ' -f1)
-if [ -f "$B/patches.sha" ] && [ "$(cat "$B/patches.sha")" != "$psum" ]; then
-	echo "the patches changed: fresh source tree and build directory"
-	rm -rf "$K" "$KO"
-	tar -C "$B" -xf "linux-$KVER.tar.xz"
+# A changed patch or kernel version, or an unpacking that was cut short, gets a fresh source tree and
+# fresh objects: unpacked files keep the tarball's old dates, so make would otherwise keep objects
+# built from the old ones. Only one tree is ever there, because the driver builds look for it.
+psum="$KVER $(cat "$SRC"/patches/*.py | sha256sum | cut -d' ' -f1)"
+if [ ! -d "$K" ] || [ "$(cat "$B/patches.sha" 2>/dev/null)" != "$psum" ]; then
+	rm -rf "$B/patches.sha" "$B"/linux-*/ "$KO"
+	tar -C "$B" -xf "$B/dl/linux-$KVER.tar.xz"
 fi
 for p in "$SRC"/patches/*.py; do                      # each edits by anchors that must match once
 	python3 -I "$p" "$K"
@@ -61,6 +61,7 @@ cp "$BB" "$B/rootfs/busybox"
 ft=$(file "$B/rootfs/busybox")
 [[ "$ft" =~ ARM\ aarch64.*static(ally|-pie)\ linked ]] || { echo "$ft"; echo "busybox is not static arm64"; exit 1; }
 strings -n 2 "$B/rootfs/busybox" > "$B/busybox-strings.txt"
+grep -m 1 '^BusyBox v' "$B/busybox-strings.txt" > "$OUT/busybox-version.txt"      # for BUILD-INFO.txt
 for a in sh mount mkdir cat cp ls sha256sum devmem zcat ifconfig ip httpd setsid sleep cut head od basename grep tee dmesg sync watchdog base64 stty seq dd blockdev readlink wc printf; do
 	grep -qx "$a" "$B/busybox-strings.txt" || { echo "busybox lacks applet $a"; exit 1; }
 done

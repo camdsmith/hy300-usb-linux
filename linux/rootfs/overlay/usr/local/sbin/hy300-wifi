@@ -22,7 +22,11 @@ set)
 	mkdir -p /etc/wpa_supplicant
 	{ echo "ctrl_interface=/run/wpa_supplicant"; echo "update_config=1"; wpa_passphrase "$ssid" "$pass" | grep -v "#psk="; } > "$CONF" || exit 1
 	unset pass
-	up && sleep 8 && ip -4 -br addr show wlan0;;
+	up; n=0
+	while [ "$n" -lt 30 ] && [ -z "$(ip -4 -br addr show wlan0 2>/dev/null)" ]; do sleep 1; n=$((n + 1)); done
+	a=$(ip -4 -br addr show wlan0 2>/dev/null)
+	if [ -n "$a" ]; then echo "Connected: $a"
+	else echo "Not connected. Check the network's name and the password, then run hy300-wifi again."; exit 1; fi;;
 set-stdin)
 	# hy300-wifi set-stdin SSID_BASE64 < password   (password on stdin: never on a command line)
 	ssid=$(printf '%s' "${2:?ssid (base64)}" | base64 -d) || exit 1
