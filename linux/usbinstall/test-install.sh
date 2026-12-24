@@ -27,7 +27,8 @@ trap 'umount $T/fat /run/hy300-install-fat /run/hy300-install-target /run/hy300-
 N=stock-recovery-AB12cd34.img
 # the stick's first partition as it is while Linux runs from the stick: the package switched on
 stick() {
-	mkfs.vfat $FAT >/dev/null; mount $FAT $T/fat; mkdir $T/fat/hy300-linux; echo zip > $T/fat/txupdate.zip
+	mkfs.vfat $FAT >/dev/null; mount $FAT $T/fat; mkdir $T/fat/hy300-linux
+	printf '#!/system/bin/sh\nIMG_SHA=%s\nIMG_SIZE=4194304\n' $LINUX > $T/fat/txupdate.zip      # (the package holds its script unpacked)
 	cp $T/linux.img $T/fat/hy300-linux/u3rec.img; cp $T/stock.img $T/fat/hy300-linux/$N
 	(cd $T/fat/hy300-linux && sha256sum $N > $N.sha256)
 	head -c 4194304 /dev/urandom > $T/fat/hy300-linux/stock-recovery-AA00other.img      # another projector's
@@ -53,7 +54,7 @@ run() { prepare "$1" /dev/sda2; sh "$T/$1" --yes > $T/out 2>&1; RC=$?; settle; s
 cmd() { dd if=$MISC bs=32 count=1 2>/dev/null | tr -d '\0'; }
 label() { blkid -p -o value -s LABEL $UD; }
 rec() { case "$(sha $REC)" in "$STOCK") echo stock;; "$LINUX") echo linux;; *) echo MIXED;; esac; }
-on() { local r; mount -o ro $FAT $T/fat; [ -e $T/fat/txupdate.zip ]; r=$?; umount $T/fat; return $r; }
+on() { local r; mount -o ro ${1:-$FAT} $T/fat; [ -e $T/fat/txupdate.zip ]; r=$?; umount $T/fat; return $r; }
 wipes() { dd if=$MISC bs=2048 count=1 2>/dev/null | grep -aq -- "^--wipe_data"; }
 
 if has basic; then
@@ -66,6 +67,8 @@ fresh linux; run hy300-install
 ok "the same with the kernel still in recovery (a start less than a minute old)" '[ $RC = 0 ] && [ "$(cmd)" = boot-recovery ] && [ "$(rec)" = linux ] && [ "$(label)" = HY300INT ]'
 fresh stock; printf X | dd of=$REC bs=1 seek=9000 conv=notrunc 2>/dev/null; run hy300-install
 ok "something unknown in recovery: refused, nothing changed" '[ $RC = 1 ] && [ -z "$(cmd)" ] && [ "$(label)" = android ] && grep -q "holds neither" $T/out'
+fresh stock; mount $FAT $T/fat; printf X | dd of=$T/fat/hy300-linux/u3rec.img bs=1 seek=9000 conv=notrunc 2>/dev/null; umount $T/fat; run hy300-install
+ok "the kernel on the stick is damaged: refused, nothing changed" '[ $RC = 1 ] && [ -z "$(cmd)" ] && [ "$(rec)" = stock ] && [ "$(label)" = android ] && on && grep -q "is damaged" $T/out'
 fresh stock; printf boot-recovery | dd of=$MISC conv=notrunc 2>/dev/null; run hy300-install
 ok "the boot message is not clear: refused before recovery is touched" '[ $RC = 1 ] && [ "$(rec)" = stock ] && [ "$(label)" = android ] && grep -q "is not clear" $T/out'
 echo "B. install, and the power goes"
@@ -87,6 +90,16 @@ run hy300-android
 ok "running it again finishes the job" '[ $RC = 0 ] && [ "$(rec)" = stock ]'
 fresh stock; run hy300-install; CUT="blockdev --setro \"\$REC\"" run hy300-android; unset CUT
 ok "right after recovery is written: Android's recovery has its order to reset" '[ "$(rec)" = stock ] && wipes'
+echo "D2. back to Android, and somebody presses Ctrl-C or closes the window in the middle of the write"
+for sig in INT HUP TERM; do
+	fresh stock; run hy300-install; prepare hy300-android /dev/sda2
+	# the write stops half way for a moment, and then the signal comes to everything the terminal runs
+	sed -i 's#^dd if="$SR" of="$REC" bs=1048576 conv=fsync 2>/dev/null#sh -c "dd if=\"$SR\" of=\"$REC\" bs=1048576 count=2 2>/dev/null; echo > /t/half; sleep 1; dd if=\"$SR\" of=\"$REC\" bs=1048576 skip=2 seek=2 conv=fsync 2>/dev/null"#' $T/hy300-android
+	rm -f $T/half; setsid env --default-signal=INT,HUP,TERM sh $T/hy300-android --yes > $T/out 2>&1 & p=$!     # (what a test starts with & ignores INT)
+	for i in $(seq 1 100); do [ -e $T/half ] && break; sleep 0.1; done
+	kill -$sig -- -"$(ps -o pgid= -p "$(pgrep -f "$T/hy300-android" | head -1)" | tr -d ' ')" 2>/dev/null; wait $p 2>/dev/null; settle
+	ok "$sig: it finishes, and Android's recovery is whole" '[ -e $T/half ] && [ "$(rec)" = stock ] && wipes'
+done
 echo "E. a stick that has lost its copy of Android's recovery (written again with another program)"
 fresh stock; run hy300-install; mount $FAT $T/fat; rm $T/fat/hy300-linux/$N*; umount $T/fat; run hy300-android
 ok "the installed system's own copy is used" '[ $RC = 0 ] && [ "$(rec)" = stock ] && wipes'
@@ -120,11 +133,12 @@ cuts() {
 			[ $mode = mid ] && { grep -q '^dd .*of="$REC"' $T/cutcmd 2>/dev/null || continue; }
 			eval "$2"; rm -f $T/cutcmd
 			( BASH_ENV=$T/trap.sh CUTAT=$n CUTMODE=$mode bash "$T/$1" --yes > $T/out 2>&1; : ) 2>/dev/null
+			cp --sparse=always $T/fat.img0 $T/cut.img         # what is on the stick at that moment, without what was still in memory
 			settle; [ -e $T/cutcmd ] || break 2
 			runs=$((runs + 1)); r=$(rec); m=$(cmd)
 			[ $r = MIXED ] && mixed=$((mixed + 1))
-			if { [ $r = MIXED ] && { [ -n "$m" ] || on; }; } || { [ -n "$m" ] && [ $r = stock ] && ! wipes; } || { [ -z "$m" ] && [ "$(label)" != android ]; }; then
-				bad=$((bad + 1)); echo "       cut $mode: $(cat $T/cutcmd): recovery $r, boot message ${m:-clear}, data $(label), stick on: $(on && echo yes || echo no)"
+			if { [ $r = MIXED ] && { [ -n "$m" ] || on $T/cut.img; }; } || { [ -n "$m" ] && [ $r = stock ] && ! wipes; } || { [ -z "$m" ] && [ "$(label)" != android ]; }; then
+				bad=$((bad + 1)); echo "       cut $mode: $(cat $T/cutcmd): recovery $r, boot message ${m:-clear}, data $(label), stick on: $(on $T/cut.img && echo yes || echo no)"
 			fi
 		done
 		n=$((n + 1))

@@ -4,8 +4,8 @@
 #   hy300-install          asks before it changes anything
 #   hy300-install --yes    does not ask (for scripts)
 #
-# What it does: writes the Linux kernel into `recovery` (Android's own recovery is back there soon after the
-# desktop has come up, see hy300-stickboot-rearm), sets the boot message in `misc`, so the
+# What it does: writes the Linux kernel into `recovery` (Android's own recovery is back there by the time the
+# desktop is up, see linux/initramfs/hy300-give-back), sets the boot message in `misc`, so the
 # projector's bootloader starts that kernel at every power-on, makes a filesystem labelled HY300INT on the
 # internal storage's `userdata` partition (Android's own apps and settings are wiped) and copies this
 # running system onto it. Android itself (boot, system, vendor) and the bootloader are not touched:
@@ -36,6 +36,7 @@ part() {   # GPT partition name on the internal storage (controller ff390000) ->
 }
 sha() { sha256sum "$1" | cut -d' ' -f1; }
 fresh() { sync; echo 3 > /proc/sys/vm/drop_caches; }      # read the storage, not the memory
+AGAIN="pull the stick out and let Android run for ten minutes without it. If the file on the stick is called txupdate-pending.zip, rename it to txupdate.zip on a computer. Then start from the stick and run hy300-install again."
 
 [ "$(id -u)" = 0 ] || die "run it as root"
 grep -q "hy300,txcz-unit3" /proc/device-tree/compatible 2>/dev/null || die "this is not the TXCZ board: nothing done"
@@ -47,25 +48,29 @@ UD=$(part userdata) || die "no userdata partition found"
 MISC=$(part misc) || die "no misc partition found"
 REC=$(part recovery) || die "no recovery partition found"
 DISK=${UD%p*}
-# Soon after the desktop has come up, Linux gives Android its recovery back: not at the same time as this.
+# While Linux starts it gives Android its recovery back: not at the same time as this.
 exec 9> /run/hy300-recovery.lock
 flock -n 9 || { say "waiting until the stick is ready for its next start (under a minute)"; flock 9; }
+n=0; while [ "$(cat /proc/1/root/run/recovery 2>/dev/null)" = busy ] && [ "$n" -lt 180 ]; do sleep 1; n=$((n + 1)); done
 
 # the stick's first partition: the saved copy of Android's recovery, and the kernel image
 mkdir -p "$F" "$T"
 mountpoint -q "$F" || mount -t vfat -o ro "${ROOT%[0-9]*}1" "$F" || die "cannot read the stick's first partition"
-SER=$(tr -d '\0' < /proc/device-tree/serial-number 2>/dev/null)
+SER=$(tr -cd 'A-Za-z0-9' < /proc/device-tree/serial-number 2>/dev/null)      # as the package names the file
 SR="$F/hy300-linux/stock-recovery-$SER.img"
 [ -f "$SR" ] && [ -f "$SR.sha256" ] ||
-	die "the stick holds no saved copy of this projector's Android recovery (hy300-linux/stock-recovery-$SER.img). Without it there is no way back to Android: nothing done. To make one: start Android without the stick, leave it on for ten minutes, start from this stick again, then run hy300-install again."
+	die "the stick holds no saved copy of this projector's Android recovery (hy300-linux/stock-recovery-$SER.img). Without it there is no way back to Android: nothing done. To make one, $AGAIN"
 [ "$(sha "$SR")" = "$(cut -d' ' -f1 "$SR.sha256")" ] || die "the saved Android recovery fails its checksum: nothing done"
 [ -f "$F/hy300-linux/u3rec.img" ] || die "the stick has no hy300-linux/u3rec.img"
 IMG=$F/hy300-linux/u3rec.img; want=$(sha "$IMG"); stock=$(cut -d' ' -f1 "$SR.sha256")
+# the package on the stick was made for one kernel and holds its checksum: is this that one, and whole?
+grep -aqx "IMG_SHA=$want" "$F"/txupdate*.zip 2>/dev/null ||
+	die "hy300-linux/u3rec.img on the stick is damaged, or not the kernel that the package on the stick was made for: nothing done"
 [ "$(blockdev --getsize64 "$REC")" = "$(wc -c < "$IMG")" ] || die "hy300-linux/u3rec.img is not the size of the recovery partition: nothing done"
 fresh
 now=$(sha "$REC")
 [ "$now" = "$want" ] || [ "$now" = "$stock" ] ||
-	die "the recovery partition holds neither Android's own recovery nor this stick's Linux kernel: nothing done. Start Android without the stick, leave it on for ten minutes, start from this stick again, then run hy300-install again. (If Linux is already installed on this projector, run hy300-android first.)"
+	die "the recovery partition holds neither Android's own recovery nor this stick's Linux kernel: nothing done. $AGAIN (If Linux is already installed on this projector, run hy300-android first.)"
 
 need=$(df -k --output=used / | tail -n 1 | tr -d ' ')
 have=$(( $(blockdev --getsize64 "$UD") / 1024 ))
@@ -100,7 +105,7 @@ if [ "$now" != "$want" ]; then
 	say "writing the Linux kernel into the recovery partition: do not switch off"
 	off txupdate.zip txupdate-pending.zip || die "the stick cannot be written: nothing done"
 	if ! write_rec "$IMG" "$want"; then
-		write_rec "$SR" "$stock" && die "the kernel did not read back right. Android's own recovery is back in its place: nothing was changed."
+		write_rec "$SR" "$stock" && { off txupdate-pending.zip txupdate.zip; die "the kernel did not read back right. Android's own recovery is back in its place: nothing was changed."; }
 		die "the recovery partition does not take a write. Pull the stick out and let Android run for ten minutes: it repairs its recovery."
 	fi
 fi
@@ -115,7 +120,8 @@ dd if=/run/hy300-bcb.bin of="$MISC" bs=2048 count=1 conv=notrunc,fsync 2>/dev/nu
 sync
 blockdev --setro "$MISC"
 echo 3 > /proc/sys/vm/drop_caches
-[ "$(dd if="$MISC" bs=32 count=1 2>/dev/null | tr -d '\0')" = boot-recovery ] || die "the boot message did not take: nothing else was changed"
+[ "$(dd if="$MISC" bs=32 count=1 2>/dev/null | tr -d '\0')" = boot-recovery ] ||
+	die "the boot message did not take. The recovery partition holds the Linux kernel now: pull the stick out and let Android run for ten minutes without it, it repairs its recovery."
 rm -f /run/hy300-bcb.bin
 
 say "making the filesystem"

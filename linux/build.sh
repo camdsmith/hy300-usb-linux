@@ -62,7 +62,7 @@ ft=$(file "$B/rootfs/busybox")
 [[ "$ft" =~ ARM\ aarch64.*static(ally|-pie)\ linked ]] || { echo "$ft"; echo "busybox is not static arm64"; exit 1; }
 strings -n 2 "$B/rootfs/busybox" > "$B/busybox-strings.txt"
 grep -m 1 '^BusyBox v' "$B/busybox-strings.txt" > "$OUT/busybox-version.txt"      # for BUILD-INFO.txt
-for a in sh mount mkdir cat cp ls sha256sum devmem zcat ifconfig ip httpd setsid sleep cut head od basename grep tee dmesg sync watchdog base64 stty seq dd blockdev readlink wc printf; do
+for a in sh mount mkdir cat cp ls sha256sum devmem zcat ifconfig ip httpd setsid sleep cut head od basename grep tee dmesg sync watchdog base64 stty seq dd blockdev readlink wc printf nice umount mv tr; do
 	grep -qx "$a" "$B/busybox-strings.txt" || { echo "busybox lacks applet $a"; exit 1; }
 done
 HELPERS="memdump rebootto hy300panel u3lcd kexecboot"
@@ -71,7 +71,7 @@ for h in $HELPERS; do
 	ft=$(file "$B/rootfs/$h")
 	[[ "$ft" =~ ARM\ aarch64.*static(ally|-pie)\ linked ]] || { echo "$ft"; echo "$h is not static arm64"; exit 1; }
 done
-for s in init park-maskrom cpus-off hy300-udhcpc; do
+for s in init park-maskrom cpus-off hy300-udhcpc hy300-give-back; do
 	cp "$SRC/initramfs/$s" "$B/rootfs/$s"
 	sh -n "$B/rootfs/$s"
 done
@@ -90,6 +90,7 @@ $(for h in $HELPERS; do echo "file /bin/$h $B/rootfs/$h 0755 0 0"; done)
 file /bin/park-maskrom $B/rootfs/park-maskrom 0755 0 0
 file /bin/cpus-off $B/rootfs/cpus-off 0755 0 0
 file /bin/hy300-udhcpc $B/rootfs/hy300-udhcpc 0755 0 0
+file /bin/hy300-give-back $B/rootfs/hy300-give-back 0755 0 0
 file /init $B/rootfs/init 0755 0 0
 slink /bin/sh busybox 0777 0 0
 EOT

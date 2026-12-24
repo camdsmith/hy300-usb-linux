@@ -13,7 +13,8 @@ T=$(mktemp -d); mkdir $T/bin; pass=0; fail=0
 ok() { if eval "$2"; then echo "  ok   $1"; pass=$((pass + 1)); else echo "  FAIL $1"; fail=$((fail + 1)); fi; }
 printf '#!/bin/sh\nexec /usr/sbin/wpa_supplicant -Dwired "$@"\n' > $T/bin/wpa_supplicant
 printf '#!/bin/sh\necho "Connected to stand-in"\n' > $T/bin/iw; chmod 755 $T/bin/*
-echo noarp >> /etc/dhcpcd.conf        # do not ask the network for five seconds whether somebody has the address already
+quick() { sed -i '/^noarp$/d' /etc/dhcpcd.conf; [ "$1" = no ] || echo noarp >> /etc/dhcpcd.conf; }     # noarp: do not ask for
+quick yes                             # five seconds whether somebody has the address already
 export PATH=$T/bin:$PATH
 ip link set lo up; ip link add wlan0 type veth peer name ap0; ip addr add 192.168.7.1/24 dev ap0; ip link set ap0 up; ip link set wlan0 up
 net() { dnsmasq --conf-file=/dev/null --port=0 --interface=ap0 --dhcp-range=192.168.7.10,192.168.7.50 --dhcp-leasefile=$T/leases --pid-file=$T/dns.pid; }
@@ -38,9 +39,10 @@ done
 ok "every one connected, with one wpa_supplicant running" '[ $bad = 0 ]'
 
 echo "C. a network that gives no address, while the old address is still there"
-nonet; sed 's/-lt 30/-lt 4/' $W > $T/quick; W0=$W; W=$T/quick
+nonet; quick no; sed 's/-lt 30/-lt 15/' $W > $T/quick; W0=$W; W=$T/quick
 type_in Elsewhere goodpassword
-ok "says Not connected, not the old address" '[ $RC = 1 ] && grep -q "^Not connected" $T/out && ! grep -q 192.168.7 $T/out'
+ok "says Not connected: not the old address, and not one it made up itself (169.254...)" '[ $RC = 1 ] && grep -q "^Not connected" $T/out && ! grep -qE "192\.168\.7|169\.254" $T/out'
+quick yes
 net; W=$W0; type_in Home goodpassword
 ok "and the right one works at once after it" '[ $RC = 0 ] && grep -q "^Connected" $T/out'
 

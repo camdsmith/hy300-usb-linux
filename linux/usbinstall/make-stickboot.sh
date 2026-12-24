@@ -54,16 +54,17 @@ this stick in. Android says "System update" and the projector restarts twice. It
 two and a half minutes to reach the Linux desktop. If nothing happens within a minute, pull
 the stick out and push it back in.
 
-Leave the stick in for at least two minutes after the desktop appears. In that time Linux puts
-Android's own recovery software back where it was and makes the stick ready for next time.
+Leave the stick in for at least two minutes after the desktop appears. In that time Linux makes
+sure that Android has its own recovery software back, and makes the stick ready for next time.
 
 To get Android back: pull the stick out. The projector restarts into Android by itself.
 
 If the stick decides not to go ahead, it renames txupdate.zip to txupdate-stopped-*.zip, so it
 cannot try again in a loop, and writes the reason to hy300-linux/stickboot-last.log. If it is
-called txupdate-pending.zip, a start was cut short. Let Android run for ten minutes without the
-stick, then rename the file to txupdate.zip to try again. (Windows may hide the .zip: then
-rename txupdate-pending to txupdate.)
+called txupdate-pending.zip, a start was cut short. In both cases let Android run for ten minutes
+without any stick first. Then rename the file to txupdate.zip to try again. (Windows may hide the
+.zip: then rename txupdate-pending to txupdate.) If you write the stick again instead, wait the
+ten minutes all the same: a freshly written stick is switched on from the start.
 
 If you installed Linux on the projector, hy300-android in a terminal brings Android back.
 

@@ -160,6 +160,8 @@ Linux) RAW="/dev/$DISK";;
 test) RAW=$TEST;;
 esac
 SUDO=sudo; [ "$OS" = test ] && SUDO=""
+# ask for the password now, unless this computer does not want one ("sudo -v" may ask even then)
+may() { [ -z "$SUDO" ] || sudo -n true 2>/dev/null || sudo -v; }
 
 # --- the saved Android recovery on a used stick: keep it, and put it back after the write ---
 SAVED_DIR=${HY300_KEEP_DIR:-$HOME/hy300-saved-recovery}
@@ -280,7 +282,7 @@ compare() {
 
 if [ "$CHECK" = 1 ]; then
 	echo "Comparing $DISK ($(human "$BYTES"), $NAME) with $(basename "$IMAGE"). Nothing is written."
-	[ -z "$SUDO" ] || sudo -v || die "needs your password (sudo) to read the raw disk"
+	may || die "needs your password (sudo) to read the raw disk"
 	compare; rc=$?
 	exit "$rc"
 fi
@@ -312,7 +314,7 @@ else
 		echo "That was not the disk's name. This question wants the word $DISK, not a password and not yes."
 	done
 fi
-[ -z "$SUDO" ] || sudo -v || die "needs your password (sudo) to write to the raw disk"
+may || die "needs your password (sudo) to write to the raw disk"
 # Writing takes longer than sudo remembers a password for (five minutes on most computers), and
 # the check afterwards needs sudo again. Keep it awake, so the password is asked for only once.
 AWAKE=""

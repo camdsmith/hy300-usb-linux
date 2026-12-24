@@ -28,7 +28,7 @@
 #    (httpd only when the kernel has networking).
 #
 # The eMMC is switched read-only as soon as it appears. Only the stock profile writes to it:
-# the boot message in `misc` and, on uninstall, the saved recovery image.
+# the boot message in `misc`, and Android's own recovery back into `recovery` (hy300-give-back).
 
 PATH=/bin:/sbin
 export PATH
@@ -376,31 +376,15 @@ part_dev() {   # $1 = GPT partition name on the eMMC (ff390000)
 	done
 	return 1
 }
-# Uninstall (stock profile): the stick holds hy300-linux/UNINSTALL. Android's own recovery, saved on
-# the stick by the installer (stock-recovery-SERIAL.img + .sha256), goes back into `recovery`: checked
-# against its sha256 first, read back after. This works with a dark screen too (it runs before the
-# desktop). On the TXCZ firmware it is not needed: Android rebuilds its own recovery at every start.
-restore_stock_recovery() {
-	ser=$(tr -d '\0' < /proc/device-tree/serial-number 2>/dev/null)
-	sr="$STICKDIR/hy300-linux/stock-recovery-$ser.img"
-	[ -f "$sr" ] && [ -f "$sr.sha256" ] || { log "UNINSTALL: no saved Android recovery on the stick: nothing done"; return 1; }
-	want=$(cut -d' ' -f1 "$sr.sha256")
-	[ "$(sha256sum "$sr" | cut -d' ' -f1)" = "$want" ] || { log "UNINSTALL: $(basename "$sr") fails its checksum: nothing done"; return 1; }
-	rec=$(part_dev recovery) || { log "UNINSTALL: no recovery partition: nothing done"; return 1; }
-	n=$(wc -c < "$sr"); d=${rec%p*}
-	log "UNINSTALL: writing $(basename "$sr") ($n bytes) back into $rec"
-	blockdev --setrw "$d"; blockdev --setrw "$rec"
-	dd if="$sr" of="$rec" bs=1048576 conv=fsync 2>/dev/null; sync
-	echo 3 > /proc/sys/vm/drop_caches
-	back=$(dd if="$rec" bs=1048576 2>/dev/null | head -c "$n" | sha256sum | cut -d' ' -f1)
-	blockdev --setro "$rec"; emmc_disk_ro "$d"
-	if [ "$back" = "$want" ]; then
-		mv "$STICKDIR/hy300-linux/UNINSTALL" "$STICKDIR/hy300-linux/UNINSTALL-done" 2>/dev/null; sync
-		back_to_android "uninstalled: Android's recovery restored and read back ($want)"
-	else
-		log "UNINSTALL: read-back MISMATCH ($back): Linux stays; keep the stick"
-		return 1
-	fi
+# A message for the owner, under what is on the wall already.
+wall() { [ -c /dev/tty1 ] && printf '  %s\n' "$@" > /dev/tty1 2>/dev/null; return 0; }
+# Started from the stick, with Linux not installed: Android's own recovery goes back into its partition, in the
+# background and from memory (hy300-give-back says why). /run/recovery says how far it is: busy, android or linux.
+# The desktop's scripts look at that file too.
+give_back() {   # DEVICE...: where the stick's small partition may be
+	[ "$STOCK" = 1 ] && [ "$NOBCB" = 1 ] && [ "$WRAP" = 0 ] && [ "$INSTALLED" = 0 ] || return 0
+	echo busy > /run/recovery
+	( nice -n 10 /bin/hy300-give-back /run/recovery "$@" 2>&1 | while read -r l; do log "recovery: $l"; done ) &
 }
 # After a write the whole eMMC goes back to read-only, except when Linux's own root filesystem is
 # on it (installed to the internal storage): read-only on the disk write-protects every partition,
@@ -437,6 +421,20 @@ bcb_set() {   # $1 = boot-recovery, or empty to clear. Writes the 32-byte comman
 back_to_android() {
 	log "back to Android: $1"
 	bcb_set ""
+	# Not before Android has its own recovery back. If this start did not get as far as trying, try now with any stick.
+	if [ "$STOCK" = 1 ] && [ "$NOBCB" = 1 ] && [ "$WRAP" = 0 ] && [ "$INSTALLED" = 0 ]; then
+		[ -e /run/recovery ] || give_back /dev/sd[a-z]1
+		t=0
+		while [ "$(cat /run/recovery 2>/dev/null)" = busy ] && [ "$t" -lt 180 ]; do
+			[ "$t" = 3 ] && wall "" "Putting Android's own recovery software back first. Do not switch off."
+			sleep 1; t=$((t + 1))
+		done
+		if [ "$(cat /run/recovery 2>/dev/null)" != android ]; then
+			log "recovery is not Android's own: Android has to repair it, and no stick may go in while it does"
+			wall "" "Let Android run for TEN MINUTES before you plug in this stick or another one." "(It repairs its recovery software in that time. A restart in the middle could leave" "a projector that does not start.)"
+			sleep 20
+		fi
+	fi
 	p=$(cat /run/plog 2>/dev/null); [ -n "$p" ] && dmesg > "${p%.log}.dmesg"
 	sync; sleep 5
 	echo b > /proc/sysrq-trigger
@@ -529,7 +527,7 @@ if [ "$STOCK" = 1 ]; then
 		sleep 1; n=$((n + 1))
 	done
 	log "USB stick root (label HY300LINUX): ${ROOTDEV:-not found} after ${n}s; block devices: $(ls /sys/class/block | tr '\n' ' ')"
-	[ -f "$STICKDIR/hy300-linux/UNINSTALL" ] && restore_stock_recovery
+	case "$ROOTDEV" in /dev/sd*[0-9]) give_back "${ROOTDEV%[0-9]*}1";; esac
 	# Installed: no stick -> the root on the internal storage
 	if [ -z "$ROOTDEV" ] && [ "$INSTALLED" = 1 ]; then
 		ROOTDEV=$INT; LABEL=HY300INT; EMMC_ROOT=1
@@ -624,7 +622,7 @@ if [ "$QTDESK" = 1 ] || { [ -n "$ROOTDEV" ] && [ "$(dd if="$ROOTDEV" bs=1 skip=1
 		[ "$INSTALLED" = 1 ] && [ -c /dev/tty1 ] && { printf "\033c\n$WHY"
 			tail -n 20 "$W/init.log"; } > /dev/tty1 2>/dev/null
 		if [ "$STOCK" = 1 ] && [ "$NOBCB" = 1 ] && [ "$WRAP" = 0 ]; then
-			[ -c /dev/tty1 ] && printf '\033c\n  HY300: the Linux part of the stick cannot be read. Restarting into Android.\n  Write the stick again.\n' > /dev/tty1 2>/dev/null
+			[ -c /dev/tty1 ] && printf '\033c\n  HY300: the Linux part of the stick cannot be read. Going back to Android.\n  The stick has to be written again.\n' > /dev/tty1 2>/dev/null
 			back_to_android "the root filesystem on $ROOTDEV did not mount"
 		fi
 	fi
@@ -635,7 +633,7 @@ else
 	# WRAP (the Q2707 board's SD card: there is no Android to go back to) stay and put the reason
 	# on the wall (a photo is the only log of a stick-less boot).
 	if [ "$STOCK" = 1 ] && [ "$NOBCB" = 1 ] && [ "$WRAP" = 0 ]; then
-		[ -c /dev/tty1 ] && printf '\033c\n  HY300: no USB stick. Restarting into Android.\n' > /dev/tty1 2>/dev/null
+		[ -c /dev/tty1 ] && printf '\033c\n  HY300: no USB stick with Linux on it. Going back to Android.\n' > /dev/tty1 2>/dev/null
 		back_to_android "no root filesystem on a USB stick (label HY300LINUX) after ${SW}s"
 	elif [ "$STOCK" = 1 ] && [ "$NOBCB" = 1 ]; then
 		log "no root filesystem on a USB stick (label HY300LINUX): staying, log on the wall; mains off/on = Android"

@@ -16,7 +16,8 @@ up() {
 	while pgrep -x wpa_supplicant >/dev/null && [ "$w" -lt 50 ]; do sleep 0.1; w=$((w + 1)); done
 	dhcpcd -x wlan0 >/dev/null 2>&1; ip -4 addr flush dev wlan0 2>/dev/null
 	wpa_supplicant -B -i wlan0 -c "$CONF" -P /run/wpa_supplicant-wlan0.pid || return 1
-	dhcpcd -b -q wlan0 2>/dev/null || echo "dhcpcd failed"
+	# (-L: without an answer from the network, no address is better than one it makes up itself)
+	dhcpcd -L -b -q wlan0 2>/dev/null || echo "dhcpcd failed"
 }
 case "${1:-set}" in
 set)

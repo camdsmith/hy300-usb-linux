@@ -1,0 +1,83 @@
+#!/bin/sh
+# hy300-give-back STATE DEVICE...
+# Put Android's own recovery back into its partition, from the copy that the package saved on the stick.
+#
+# To start Linux, the package (linux/usbinstall/hy300-stickboot.sh) wrote our kernel over Android's recovery. Once
+# that kernel runs it is in memory, and nobody needs it in the partition any more. So the startup script (init) runs
+# this as soon as it has found the stick, and also before it gives up on a start that failed. It runs from memory
+# itself; the stick is only needed for the copy.
+#
+# Why so early: Android would put its recovery back by itself, in the first minutes of its next start. But a stick
+# that is plugged in while it does that makes it restart in the middle of the write, with orders to start recovery.
+# The projector would then go to a half-written recovery at every start, and nobody could do anything about it. With
+# its own recovery back in place, Android finds nothing to write.
+#
+# While this works, the boot message is clear and the package on the stick is switched off. So a power cut or a
+# pulled stick is harmless: the next start is Android, which repairs its recovery, and the stick does nothing until
+# somebody switches it on again by hand.
+#
+# STATE is a file that says how far it is: "busy", then "android" (recovery reads back as Android's own) or "linux"
+# (not done; the output says why).
+S=$1; shift
+echo busy > "$S"
+M=/run/hy300-give-back; MNT=""
+say() { echo "$*"; }
+sha() { sha256sum | cut -d' ' -f1; }
+end() { [ -z "$MNT" ] || { sync; umount "$MNT"; }; echo "$1" > "$S"; exit 0; }
+part() {   # partition name on the internal storage (controller ff390000) -> device node
+	for p in /sys/class/block/mmcblk*p*; do
+		grep -qx "PARTNAME=$1" "$p/uevent" 2>/dev/null || continue
+		case "$(readlink -f "$p/../device")" in *ff390000*) echo "/dev/${p##*/}"; return 0;; esac
+	done
+	return 1
+}
+if [ -n "${HY300_TEST:-}" ]; then
+	MISC=${HY300_TEST_MISC:-}; REC=${HY300_TEST_REC:-}; SER=${HY300_TEST_SER:-}
+	fresh() { sync; }
+else
+	MISC=$(part misc); REC=$(part recovery)
+	SER=$(tr -cd 'A-Za-z0-9' < /proc/device-tree/serial-number 2>/dev/null)      # as the package names the file
+	fresh() { sync; echo 3 > /proc/sys/vm/drop_caches; }       # read the storage, not the memory
+fi
+
+# With orders to start recovery still in the boot message, a cut in the middle of the write would be the very thing
+# this is here to prevent.
+fresh
+[ -n "$MISC" ] && [ "$(dd if="$MISC" bs=32 count=1 2>/dev/null | wc -c)" -eq 32 ] &&
+	[ -z "$(dd if="$MISC" bs=32 count=1 2>/dev/null | tr -d '\0')" ] ||
+	{ say "the projector's boot message cannot be read or is not clear: recovery stays as it is"; end linux; }
+
+mkdir -p "$M"
+for dev in "$@"; do
+	mount -t vfat -o rw,noatime "$dev" "$M" 2>/dev/null || continue
+	[ -f "$M/hy300-linux/u3rec.img" ] && { MNT=$M; break; }
+	umount "$M"
+done
+[ -n "$MNT" ] || { say "no stick whose small partition can be read: recovery stays as it is"; end linux; }
+
+# The package goes off first, whatever comes after. (It is off already if it ran just now. It is still on if Android
+# handed straight over to a kernel that was in recovery from last time.)
+if [ -f "$M/txupdate.zip" ]; then
+	mv "$M/txupdate.zip" "$M/txupdate-pending.zip" 2>/dev/null ||
+		{ mount -o remount,rw "$M" 2>/dev/null; mv "$M/txupdate.zip" "$M/txupdate-pending.zip" 2>/dev/null; }
+	sync
+	[ ! -f "$M/txupdate.zip" ] || { say "the package on the stick cannot be switched off: recovery stays as it is"; end linux; }
+fi
+
+f=$M/hy300-linux/stock-recovery-$SER.img
+[ -n "$REC" ] && [ -n "$SER" ] && [ -f "$f" ] && [ -f "$f.sha256" ] ||
+	{ say "no saved copy of this projector's Android recovery on the stick"; end linux; }
+want=$(cut -d' ' -f1 "$f.sha256")
+[ "$(sha < "$REC")" = "$want" ] && { say "recovery holds Android's own already"; end android; }
+[ "$(sha < "$f")" = "$want" ] || { say "the saved copy of Android's recovery fails its checksum"; end linux; }
+size=$(blockdev --getsize64 "$REC" 2>/dev/null || wc -c < "$REC")
+[ "$size" -eq "$(wc -c < "$f")" ] || { say "the saved copy of Android's recovery has the wrong size"; end linux; }
+for try in 1 2; do
+	blockdev --setrw "${REC%p*}" 2>/dev/null; blockdev --setrw "$REC" 2>/dev/null
+	dd if="$f" of="$REC" bs=1048576 conv=notrunc,fsync 2>/dev/null
+	fresh
+	blockdev --setro "$REC" 2>/dev/null; blockdev --setro "${REC%p*}" 2>/dev/null
+	[ "$(sha < "$REC")" = "$want" ] && { say "Android's own recovery is back in its place, read back: OK"; end android; }
+	say "Android's recovery did not read back right (try $try)"
+done
+end linux

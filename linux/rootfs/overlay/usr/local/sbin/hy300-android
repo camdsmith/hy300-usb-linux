@@ -31,6 +31,8 @@ if [ "$installed" = 0 ]; then
 	case "$root" in
 	/dev/sd*)
 		echo "Pull the USB stick out: the projector restarts into Android by itself."
+		echo "(Not in the first two minutes after the desktop appeared: Linux still needs the stick then,"
+		echo "and Android would ignore it next time.)"
 		echo "(A restart with the stick still in may come back to Linux.)";;
 	*)
 		echo "Switch the projector off, take the stick out and switch it on again: that is Android.";;
@@ -47,7 +49,7 @@ REC=$(part recovery) || die "no recovery partition found"
 DISK=${UD%p*}
 # the saved copy of this projector's own Android recovery (a stick may hold other projectors' too):
 # kept with the installed system, and on the stick
-SER=$(tr -d '\0' < /proc/device-tree/serial-number 2>/dev/null)
+SER=$(tr -cd 'A-Za-z0-9' < /proc/device-tree/serial-number 2>/dev/null)      # as the package names the file
 [ -n "$SER" ] || die "this projector's serial number cannot be read, so its saved Android recovery cannot be told apart: nothing done"
 N=stock-recovery-$SER.img
 SR=""
@@ -84,6 +86,8 @@ if [ "$YES" != 1 ]; then
 	[ "$a" = ANDROID ] || { echo "Not confirmed: nothing done."; pause; exit 1; }
 fi
 
+# From here to the restart nothing may stop this half way: not Ctrl-C, not a closed window, not a desktop that ends.
+trap '' INT HUP TERM QUIT TSTP
 # The order to reset goes in first: it means nothing to this Linux, and once Android's recovery is
 # back it must be there, or the projector would start that recovery for ever with nothing to do.
 echo "hy300-android: DO NOT SWITCH OFF, and if a stick is in, leave it in until this says to take it out"
