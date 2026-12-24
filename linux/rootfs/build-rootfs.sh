@@ -27,7 +27,7 @@ debootstrap --variant=minbase trixie "$R" http://deb.debian.org/debian
 mount -t proc proc "$R/proc"; mount -o bind /dev "$R/dev"; mount -t sysfs sysfs "$R/sys"
 trap 'umount "$R/proc" "$R/dev" "$R/sys" 2>/dev/null || true' EXIT
 printf 'deb http://deb.debian.org/debian%s main\n' ' trixie' ' trixie-updates' '-security trixie-security' > "$R/etc/apt/sources.list"
-chroot "$R" apt-get -q update
+chroot "$R" apt-get -q update --error-on=any      # or a list that cannot be fetched is skipped, the security one too
 chroot "$R" env DEBIAN_FRONTEND=noninteractive apt-get -q -y upgrade > /out/apt-upgrade.log 2>&1 || { tail -30 /out/apt-upgrade.log; exit 1; }
 PKGS=$(grep -v '^[[:space:]]*#' /src/packages.txt | tr -s ' \t' '\n' | sed '/^$/d')
 # shellcheck disable=SC2086

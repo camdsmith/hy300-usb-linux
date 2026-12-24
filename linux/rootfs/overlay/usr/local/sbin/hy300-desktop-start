@@ -102,9 +102,9 @@ lamp() {
 	done
 }
 lamp >> "$L/lamp.log" 2>&1 &
-# The stick boot disarms its package before restarting into Linux; a desktop
-# that stays up 60 s re-arms it (hy300-stickboot-rearm).
-[ -x /usr/local/sbin/hy300-stickboot-rearm ] && /usr/local/sbin/hy300-stickboot-rearm >> "$L/stickboot-rearm.log" 2>&1 &
+# Once the desktop has been up for 60 s: Android gets its own recovery back, and the stick is made ready for the
+# next start. Both in the background, so that the desktop stays quick.
+[ -x /usr/local/sbin/hy300-stickboot-rearm ] && nice -n 10 /usr/local/sbin/hy300-stickboot-rearm >> "$L/stickboot-rearm.log" 2>&1 &
 quick=0
 while [ "$quick" -lt 5 ]; do
 	t0=$(cut -d. -f1 /proc/uptime)

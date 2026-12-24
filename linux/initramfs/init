@@ -576,7 +576,10 @@ if [ "$QTDESK" = 1 ] || { [ -n "$ROOTDEV" ] && [ "$(dd if="$ROOTDEV" bs=1 skip=1
 	disk=${ROOTDEV%p*}
 	[ "$QTDESK" = 1 ] || { blockdev --setrw "$disk"; blockdev --setrw "$ROOTDEV"; }
 	mkdir -p "$R"
-	if [ "$QTDESK" = 1 ] || mount -t ext4 -o rw,noatime "$ROOTDEV" "$R"; then
+	# People pull the stick out, or switch off at the wall, as soon as they are done. Linux would keep what they just
+	# saved in memory for about 40 s; with these three settings it is on the stick after about 5.
+	echo 200 > /proc/sys/vm/dirty_expire_centisecs; echo 100 > /proc/sys/vm/dirty_writeback_centisecs
+	if [ "$QTDESK" = 1 ] || mount -t ext4 -o rw,noatime,commit=3 "$ROOTDEV" "$R"; then
 		ROOT_OK=1
 		mount -t proc proc "$R/proc"; mount -t sysfs sysfs "$R/sys"
 		mount -o bind /dev "$R/dev"; mount -o bind /dev/pts "$R/dev/pts"
@@ -614,7 +617,11 @@ if [ "$QTDESK" = 1 ] || { [ -n "$ROOTDEV" ] && [ "$(dd if="$ROOTDEV" bs=1 skip=1
 		log "Debian root on $ROOTDEV did not mount"
 		EMMC_ROOT=0
 		blockdev --setro "$ROOTDEV"; blockdev --setro "$disk"
-		[ "$INSTALLED" = 1 ] && [ -c /dev/tty1 ] && { printf '\033c\n  HY300: Linux on the internal storage did not start.\n  Put the HY300 USB stick in, then switch off and on at the mains.\n\n'
+		case "$ROOTDEV" in
+		/dev/sd*) WHY="  HY300: the Linux part of the USB stick cannot be read.\n  Take the stick out, then switch off and on at the mains: the installed Linux starts.\n\n";;
+		*) WHY="  HY300: Linux on the internal storage did not start.\n  Put the HY300 USB stick in, then switch off and on at the mains.\n\n";;
+		esac
+		[ "$INSTALLED" = 1 ] && [ -c /dev/tty1 ] && { printf "\033c\n$WHY"
 			tail -n 20 "$W/init.log"; } > /dev/tty1 2>/dev/null
 		if [ "$STOCK" = 1 ] && [ "$NOBCB" = 1 ] && [ "$WRAP" = 0 ]; then
 			[ -c /dev/tty1 ] && printf '\033c\n  HY300: the Linux part of the stick cannot be read. Restarting into Android.\n  Write the stick again.\n' > /dev/tty1 2>/dev/null

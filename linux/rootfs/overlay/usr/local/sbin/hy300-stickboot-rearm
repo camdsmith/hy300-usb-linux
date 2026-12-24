@@ -1,26 +1,34 @@
 #!/bin/sh
-# Re-arm the stick boot. The signed txupdate.zip on the stick's FAT
-# partition (linux/usbinstall/hy300-stickboot.sh) renames itself txupdate-pending.zip just before it
-# restarts the projector into our Linux, so a restart that does not reach Linux leaves Android with
-# nothing to run (no Android -> recovery -> Android loop). This runs from hy300-desktop-start: once a
-# desktop has been up for 60 s, that is the proof, and the package is renamed back to txupdate.zip so
-# the next "stick in, switch on" boots Linux again. Logs to /var/log/hy300/stickboot-rearm.log.
+# Give Android its own recovery back, and make the stick ready for the next start.
 #
-# If the rename does not go through (the partition can be held mounted read-only by something
-# else), it asks for the partition read-write and tries again, five times over a minute. If the
-# stick is still not armed after that, a note goes on the desktop saying how to do it by hand.
+# To start Linux, the signed txupdate.zip on the stick (linux/usbinstall/hy300-stickboot.sh) writes our
+# kernel over Android's recovery and renames itself txupdate-pending.zip, so that a start that does not
+# reach Linux leaves Android with nothing to run. This script is started by hy300-desktop-start. Once a
+# desktop has been up for 60 s, that is the proof that Linux started, and it
+#   1. writes Android's own recovery back, from the copy the package saved on the stick, and reads it back;
+#   2. renames the package back to txupdate.zip, so the next "stick in" starts Linux again.
+# Android would do 1 by itself some time after its next start. But a stick that is plugged in while it does
+# that makes Android restart in the middle of the write, with orders to start recovery: the projector would
+# then go to a half-written recovery at every start. With 1 done here, Android finds nothing to write.
+# During 1 the package is switched off and the boot message is clear, so a power cut or a pulled stick is
+# harmless: the next start is Android, which repairs its recovery, and the stick does nothing until somebody
+# renames the package by hand.
+# With Linux installed on the projector (hy300-install), 1 is left out: the kernel has to stay there.
+#
+# If something does not work, a note goes on the desktop that says what to do. The log is
+# /var/log/hy300/stickboot-rearm.log.
+say() { echo "$(date) $*"; }
 for i in $(seq 1 180); do pidof Xorg weston >/dev/null && break; sleep 1; done
-pidof Xorg weston >/dev/null || { echo "$(date) no desktop after 180 s: not re-arming"; exit 0; }
+pidof Xorg weston >/dev/null || { say "no desktop after 180 s: not re-arming"; exit 0; }
 sleep 60
-pidof Xorg weston >/dev/null || { echo "$(date) desktop gone within 60 s: not re-arming"; exit 0; }
+pidof Xorg weston >/dev/null || { say "desktop gone within 60 s: not re-arming"; exit 0; }
 M=/run/hy300-stickfat
 NOTE=${HY300_TEST_NOTE:-/root/Desktop/STICK-NOT-READY.txt}
 mkdir -p "$M"
+# hy300-install and hy300-android write the same partitions: one at a time
+exec 9> "${HY300_TEST_LOCK:-/run/hy300-recovery.lock}"
+flock 9
 
-# An armed stick makes Android leave "start recovery" in the projector's boot message, and Linux has to
-# clear it at the next start. So only arm the stick if Linux can see that message and it is clear now
-# (or if Linux is installed here, which keeps it set on purpose). Otherwise the projector could end up
-# starting Linux for ever, with or without the stick.
 part() {   # partition name on the internal storage (controller ff390000) -> device node
 	for p in /sys/class/block/mmcblk*p*; do
 		grep -qx "PARTNAME=$1" "$p/uevent" 2>/dev/null || continue
@@ -28,70 +36,127 @@ part() {   # partition name on the internal storage (controller ff390000) -> dev
 	done
 	return 1
 }
-if [ -n "${HY300_TEST_DEVS:-}" ]; then MISC=${HY300_TEST_MISC:-}; else
-	MISC=$(part misc)
+if [ -n "${HY300_TEST_DEVS:-}" ]; then
+	MISC=${HY300_TEST_MISC:-}; REC=${HY300_TEST_REC:-}; SER=${HY300_TEST_SER:-}
+else
+	MISC=$(part misc); REC=$(part recovery)
+	SER=$(tr -d '\0' < /proc/device-tree/serial-number 2>/dev/null)
 	UD=$(part userdata) && [ "$(dd if="$UD" bs=1 skip=1144 count=8 2>/dev/null)" = HY300INT ] && MISC=installed
 fi
+sha() { sha256sum | cut -d' ' -f1; }
+fresh() { sync; [ -n "${HY300_TEST_DEVS:-}" ] || echo 3 > /proc/sys/vm/drop_caches; }       # read the storage, not the memory
+
+# An armed stick makes Android leave "start recovery" in the projector's boot message, and Linux has to
+# clear it at the next start. So only go on if Linux can see that message and it is clear now (or if Linux
+# is installed here, which keeps it set on purpose). Otherwise the projector could end up starting recovery
+# for ever, with or without the stick.
 if [ "$MISC" != installed ]; then
-	echo 3 > /proc/sys/vm/drop_caches 2>/dev/null
+	fresh
 	[ -n "$MISC" ] && [ "$(dd if="$MISC" bs=32 count=1 2>/dev/null | wc -c)" = 32 ] &&
 		[ -z "$(dd if="$MISC" bs=32 count=1 2>/dev/null | tr -d '\0')" ] ||
-		{ echo "$(date) the projector's boot message cannot be read or is not clear (${MISC:-no misc partition found}): not re-arming"; exit 0; }
+		{ say "the projector's boot message cannot be read or is not clear (${MISC:-no misc partition found}): not re-arming"; exit 0; }
 fi
 
-# one try on one partition: 0 = armed or nothing to arm, 1 = the rename failed
-arm() {
+# rename FROM TO on the stick, also if something else holds the partition read-only
+ren() {
+	mv "$M/$1" "$M/$2" 2>/dev/null || { mount -o remount,rw "$M" 2>/dev/null; mv "$M/$1" "$M/$2" 2>/dev/null; }
+	sync
+	[ -f "$M/$2" ] && [ ! -e "$M/$1" ]
+}
+
+# Android's own recovery back into its partition. 0 = it is there (or Linux is installed, and it must not be)
+give_back() {
+	[ "$MISC" = installed ] && return 0
+	f=$M/hy300-linux/stock-recovery-$SER.img
+	[ -n "$REC" ] && [ -n "$SER" ] && [ -f "$f" ] && [ -f "$f.sha256" ] ||
+		{ say "no saved copy of this projector's Android recovery on the stick: Android has to put its own back"; return 1; }
+	want=$(cut -d' ' -f1 "$f.sha256")
+	[ "$(sha < "$REC")" = "$want" ] && { say "recovery holds Android's own already"; return 0; }
+	[ "$(sha < "$f")" = "$want" ] || { say "the saved copy of Android's recovery fails its checksum: not used"; return 1; }
+	size=$(blockdev --getsize64 "$REC" 2>/dev/null || wc -c < "$REC")
+	[ "$size" = "$(wc -c < "$f")" ] || { say "the saved copy of Android's recovery has the wrong size: not used"; return 1; }
+	if [ -f "$M/txupdate.zip" ] && ! ren txupdate.zip txupdate-pending.zip; then
+		say "the package on the stick cannot be switched off: recovery left as it is"; return 1
+	fi
+	for try in 1 2; do
+		blockdev --setrw "${REC%p*}" "$REC" 2>/dev/null
+		dd if="$f" of="$REC" bs=1048576 conv=notrunc,fsync 2>/dev/null
+		fresh
+		blockdev --setro "$REC" "${REC%p*}" 2>/dev/null
+		[ "$(sha < "$REC")" = "$want" ] && { say "Android's own recovery is back in its place, read back: OK"; return 0; }
+		say "Android's recovery did not read back right (try $try)"
+	done
+	return 1
+}
+
+# one stick partition: 0 = done, or not our stick; 1 = the package could not be renamed; 2 = Android's recovery is not
+# back, so the stick stays switched off until Android has repaired it
+ready() {
 	mount -t vfat -o rw,noatime "$1" "$M" 2>/dev/null || return 0
 	rc=0
-	if [ -f "$M/hy300-linux/u3rec.img" ]; then
-		if [ -f "$M/txupdate-pending.zip" ] && [ ! -e "$M/txupdate.zip" ]; then
-			if ! mv "$M/txupdate-pending.zip" "$M/txupdate.zip" 2>/dev/null; then
-				mount -o remount,rw "$M" 2>/dev/null
-				mv "$M/txupdate-pending.zip" "$M/txupdate.zip" 2>/dev/null
-			fi
-			if [ -f "$M/txupdate.zip" ]; then
-				echo "$(date) re-armed on $1: txupdate.zip"
-			else
-				echo "$(date) $1: could not rename txupdate-pending.zip (try $2)"; rc=1
-			fi
-		elif [ -f "$M/txupdate.zip" ]; then
-			echo "$(date) $1: already armed"
-		else
-			echo "$(date) $1: no txupdate-pending.zip (stopped? see hy300-linux/stickboot-last.log)"
-		fi
+	if [ ! -f "$M/hy300-linux/u3rec.img" ]; then
+		:
+	elif [ ! -f "$M/txupdate-pending.zip" ] && [ ! -f "$M/txupdate.zip" ]; then
+		say "$1: no txupdate-pending.zip (stopped? see hy300-linux/stickboot-last.log)"
+	elif ! give_back; then
+		[ ! -f "$M/txupdate.zip" ] || ren txupdate.zip txupdate-pending.zip
+		rc=2
+	elif [ -f "$M/txupdate.zip" ]; then
+		say "$1: already armed"
+	else
+		rc=1
+		for try in 1 2 3 4 5; do
+			ren txupdate-pending.zip txupdate.zip && { say "re-armed on $1: txupdate.zip"; rc=0; break; }
+			say "$1: could not rename txupdate-pending.zip (try $try)"
+			[ "$try" = 5 ] || sleep 12
+		done
 	fi
 	sync
 	umount "$M"
 	return $rc
 }
 
-failed=""
+worst=0
 for dev in ${HY300_TEST_DEVS:-/dev/sd[a-z][0-9]*}; do
 	[ -b "$dev" ] || [ -n "${HY300_TEST_DEVS:-}" ] || continue
-	try=1
-	until arm "$dev" "$try"; do
-		try=$((try + 1))
-		[ "$try" -gt 5 ] && { failed="$failed $dev"; break; }
-		sleep 12
-	done
+	ready "$dev"; r=$?
+	[ "$r" = 0 ] || worst=$r
 done
 
-if [ -n "$failed" ]; then
-	mkdir -p "$(dirname "$NOTE")"
-	cat > "$NOTE" <<EON
+RENAME="plug the stick into a computer, open the small partition (HY300STICK) and rename the file
+txupdate-pending.zip  to  txupdate.zip . (Windows may hide the .zip: then rename
+txupdate-pending  to  txupdate .)"
+[ "$worst" = 0 ] || mkdir -p "$(dirname "$NOTE")"
+case "$worst" in
+0)	rm -f "$NOTE";;
+1)	cat > "$NOTE" <<EON
 The USB stick could not be made ready for the next start.
 
-Linux is running fine now. But the next time you switch the projector on with this
-stick in, Android will start and will not offer the update that starts Linux.
+Linux is running fine now. But the next time you plug this stick into the projector, Android will
+ignore it.
 
-To fix it: plug the stick into a computer, open the small partition (HY300STICK)
-and rename the file  txupdate-pending.zip  to  txupdate.zip .
-Or open a terminal now and type  hy300-stickboot-rearm : it tries again, and this
-note goes away after a minute or two if it worked.
+To fix it: $RENAME
+Or open a terminal now and type  hy300-stickboot-rearm : it tries again, and this note goes
+away after two minutes if it worked.
 
-($(date): the rename failed on$failed)
+($(date))
 EON
-	echo "$(date) not re-armed:$failed; note left at $NOTE"
-else
-	rm -f "$NOTE"
-fi
+	;;
+2)	cat > "$NOTE" <<EON
+Android's own recovery is not back in its place yet.
+
+Linux is running fine now, and Android will start as usual when you pull the stick out. Usually
+Linux puts Android's recovery back while it runs. This time it could not (the reason is in
+/var/log/hy300/stickboot-rearm.log), so Android has to do it, after its next start.
+
+LET ANDROID RUN FOR TEN MINUTES, WITHOUT THE STICK, before you use this stick again. A restart
+while it does that could leave a projector that does not start, so the stick stays switched off
+on purpose until you switch it on by hand.
+
+After those ten minutes: $RENAME
+
+($(date))
+EON
+	;;
+esac
+[ "$worst" = 0 ] || say "not everything went well ($worst): note left at $NOTE"

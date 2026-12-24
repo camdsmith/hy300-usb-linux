@@ -63,7 +63,7 @@ from a terminal or from "HDMI input" in the menu:
 ```sh
 hy300-hdmi           # wait for a picture on the HDMI socket and show it
 hy300-hdmi status    # say what the chip sees
-hy300-hdmi bars      # the chip's own colour bars, 1920x1080: a test of everything but the socket
+hy300-hdmi bars      # the chip's own colour bars, 1920x1080: a test of everything after its receiver
 ```
 
 Esc, `q` or the remote's back button closes the picture. The camera block scales the picture

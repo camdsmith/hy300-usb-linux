@@ -31,7 +31,7 @@ if [ "$installed" = 0 ]; then
 	case "$root" in
 	/dev/sd*)
 		echo "Pull the USB stick out: the projector restarts into Android by itself."
-		echo "(A restart with the stick still in comes straight back to Linux.)";;
+		echo "(A restart with the stick still in may come back to Linux.)";;
 	*)
 		echo "Switch the projector off, take the stick out and switch it on again: that is Android.";;
 	esac
@@ -41,6 +41,7 @@ fi
 
 die() { echo "hy300-android: $*" >&2; pause; exit 1; }
 [ "$(id -u)" = 0 ] || die "run it as root"
+exec 9> /run/hy300-recovery.lock; flock 9       # one at a time: hy300-install and hy300-stickboot-rearm write here too
 MISC=$(part misc) || die "no misc partition found"
 REC=$(part recovery) || die "no recovery partition found"
 DISK=${UD%p*}
@@ -60,7 +61,15 @@ if [ -z "$SR" ]; then
 		f="/run/hy300-stickfat/hy300-linux/$N"; [ -f "$f" ] && [ -f "$f.sha256" ] && SR=$f;;
 	esac
 fi
-[ -n "$SR" ] || die "no saved copy of this projector's Android recovery found ($N; looked in /var/lib/hy300 and on the stick): nothing done"
+# Started from a stick that has lost its copy: the installed system has one of its own.
+if [ -z "$SR" ] && [ "$root" != "$UD" ]; then
+	mkdir -p /run/hy300-installed
+	mountpoint -q /run/hy300-installed || mount -t ext4 -o ro,noload "$UD" /run/hy300-installed 2>/dev/null
+	f="/run/hy300-installed/var/lib/hy300/$N"
+	[ -f "$f" ] && [ -f "$f.sha256" ] && mkdir -p /run/hy300-kept && cp "$f" "$f.sha256" /run/hy300-kept/ && SR=/run/hy300-kept/$N
+	umount /run/hy300-installed 2>/dev/null
+fi
+[ -n "$SR" ] || die "no saved copy of this projector's Android recovery found ($N; looked on the stick and in the installed system): nothing done"
 want=$(cut -d' ' -f1 "$SR.sha256")
 [ "$(sha "$SR")" = "$want" ] || die "the saved Android recovery fails its checksum: nothing done"
 n=$(wc -c < "$SR")
@@ -77,7 +86,7 @@ fi
 
 # The order to reset goes in first: it means nothing to this Linux, and once Android's recovery is
 # back it must be there, or the projector would start that recovery for ever with nothing to do.
-echo "hy300-android: DO NOT SWITCH OFF until the projector restarts by itself"
+echo "hy300-android: DO NOT SWITCH OFF, and if a stick is in, leave it in until this says to take it out"
 head -c 2048 /dev/zero > /run/hy300-bcb.bin
 printf 'boot-recovery' | dd of=/run/hy300-bcb.bin conv=notrunc 2>/dev/null
 printf 'recovery\n--wipe_data\n' | dd of=/run/hy300-bcb.bin bs=1 seek=64 conv=notrunc 2>/dev/null

@@ -8,24 +8,32 @@
 #   hy300-wifi status     address and link
 set -u
 CONF=/etc/wpa_supplicant/wpa_supplicant-wlan0.conf
+address() { ip -4 -br addr show wlan0 2>/dev/null | awk '{ sub("/.*", "", $3); print $3 }'; }
 up() {
 	ip link set wlan0 up || return 1
-	pkill -x wpa_supplicant 2>/dev/null
+	# the old one has to be gone before a new one can start, and its address with it
+	pkill -x wpa_supplicant 2>/dev/null; w=0
+	while pgrep -x wpa_supplicant >/dev/null && [ "$w" -lt 50 ]; do sleep 0.1; w=$((w + 1)); done
+	dhcpcd -x wlan0 >/dev/null 2>&1; ip -4 addr flush dev wlan0 2>/dev/null
 	wpa_supplicant -B -i wlan0 -c "$CONF" -P /run/wpa_supplicant-wlan0.pid || return 1
 	dhcpcd -b -q wlan0 2>/dev/null || echo "dhcpcd failed"
 }
 case "${1:-set}" in
 set)
-	printf 'Wi-Fi network name: '; read -r ssid
-	stty -echo 2>/dev/null; printf 'Password: '; read -r pass; stty echo 2>/dev/null; echo
+	printf 'Wi-Fi network name: '; IFS= read -r ssid
+	stty -echo 2>/dev/null; printf 'Password: '; IFS= read -r pass; stty echo 2>/dev/null; echo
 	umask 077
 	mkdir -p /etc/wpa_supplicant
-	{ echo "ctrl_interface=/run/wpa_supplicant"; echo "update_config=1"; wpa_passphrase "$ssid" "$pass" | grep -v "#psk="; } > "$CONF" || exit 1
+	{ echo "ctrl_interface=/run/wpa_supplicant"; echo "update_config=1"; printf '%s\n' "$pass" | wpa_passphrase "$ssid" 2>/dev/null | grep -v "#psk="; } > "$CONF.new"
 	unset pass
-	up; n=0
-	while [ "$n" -lt 30 ] && [ -z "$(ip -4 -br addr show wlan0 2>/dev/null)" ]; do sleep 1; n=$((n + 1)); done
-	a=$(ip -4 -br addr show wlan0 2>/dev/null)
-	if [ -n "$a" ]; then echo "Connected: $a"
+	# only a name and a password that can work replace the saved settings
+	[ -n "$ssid" ] && grep -q "^[[:space:]]*psk=[0-9a-f]\{64\}" "$CONF.new" || { rm -f "$CONF.new"; echo "Not changed: a network name has 1 to 32 characters and a password 8 to 63. Run hy300-wifi again."; exit 1; }
+	mv "$CONF.new" "$CONF"; sync
+	up || { echo "Not connected: the Wi-Fi did not start. Wait a minute, then run hy300-wifi again."; exit 1; }
+	n=0
+	while [ "$n" -lt 30 ] && [ -z "$(address)" ]; do sleep 1; n=$((n + 1)); done
+	a=$(address)
+	if [ -n "$a" ]; then echo "Connected. This projector's address on your network is $a"
 	else echo "Not connected. Check the network's name and the password, then run hy300-wifi again."; exit 1; fi;;
 set-stdin)
 	# hy300-wifi set-stdin SSID_BASE64 < password   (password on stdin: never on a command line)
@@ -41,5 +49,6 @@ set-stdin)
 up)
 	[ -s "$CONF" ] && up;;
 status)
-	iw dev wlan0 link; ip -4 -br addr show wlan0;;
+	iw dev wlan0 link; a=$(address)
+	if [ -n "$a" ]; then echo "This projector's address on your network is $a"; else echo "No address: not on a network."; fi;;
 esac

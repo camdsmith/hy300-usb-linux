@@ -13,16 +13,17 @@
 #      kept next to it)
 #   5. make the next start Android: clear the boot message (misc+0, 32 bytes; AOSP recovery wrote
 #      "boot-recovery" there when it started) and read it back, then disarm: txupdate.zip ->
-#      txupdate-pending.zip (our Linux renames it back once its desktop has run 60 s:
-#      /usr/local/sbin/hy300-stickboot-rearm). From here a power cut or a failed start ends in Android with
-#      nothing to run, and Android puts its own recovery back
+#      txupdate-pending.zip. From here a power cut or a failed start ends in Android with nothing to run, and
+#      Android puts its own recovery back
 #   6. write ours (hy300-linux/u3rec.img, sha256-checked) and read it back; on a mismatch write the saved
 #      copy back and stop
 #   7. restart once into recovery through the boot-mode register (hy300-linux/reboot-recovery: the
 #      kernel's RESTART2 "recovery", not `reboot recovery`, whose AOSP init writes misc again)
 # Then U-Boot starts our kernel from `recovery` with our device tree, and our init mounts the stick's
-# ext4 partition (label HY300LINUX). The next power-on without the stick is plain Android, which puts
-# its own recovery back (/vendor/bin/install-recovery.sh). Never touched: boot, super, vbmeta, dtbo,
+# ext4 partition (label HY300LINUX). Once its desktop has run 60 s, our Linux writes the saved copy of Android's
+# recovery back and renames the package to txupdate.zip again (/usr/local/sbin/hy300-stickboot-rearm).
+# If it does not get that far, Android puts its own recovery back some minutes after its next start
+# (/vendor/bin/install-recovery.sh). Never touched: boot, super, vbmeta, dtbo,
 # uboot, trust, the ID block, the GPT, userdata. On any refusal txupdate.zip is renamed
 # txupdate-stopped-*.zip and hy300-linux/stickboot-last.log says why.
 # argv: 1 = recovery API version, 2 = status fd, 3 = package path.
@@ -159,6 +160,7 @@ else
 		die "recovery holds a Linux image from another version: start Android once without the stick (it restores its own recovery), then try again"
 	if [ -s "$STOCK" ] && [ "$(sha < "$STOCK")" = "$NOW" ]; then
 		say "this projector's Android recovery is already saved on the stick (checked)"
+		[ -s "$STOCK.sha256" ] || { echo "$NOW  $(basename "$STOCK")" > "$STOCK.sha256"; sync; }
 	else
 		say "saving this projector's Android recovery to the stick"
 		dd if="$REC" of="$STOCK.tmp" bs=1048576 2>/dev/null || { rm -f "$STOCK.tmp"; die "could not save Android's recovery (stick full?)"; }
@@ -174,7 +176,7 @@ else
 		say "Linux written and read back: OK"
 	else
 		say "read-back MISMATCH: putting Android's recovery back"
-		write_checked "$STOCK" && die "Linux write failed; Android's recovery restored and checked" || die "Linux write failed AND the restore did not check out: take the stick out and start Android normally; Android rebuilds its own recovery at every start"
+		write_checked "$STOCK" && die "Linux write failed; Android's recovery restored and checked" || die "Linux write failed AND the restore did not check out: take the stick out and start Android normally; let it run for ten minutes: it repairs its recovery"
 	fi
 fi
 

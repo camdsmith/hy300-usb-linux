@@ -5,7 +5,7 @@
 #                       (Esc, q or the remote's back button closes it)
 #   hy300-hdmi status   say what the HDMI chip sees, and stop
 #   hy300-hdmi bars     show the HDMI chip's own colour bars: a test of everything
-#                       except the socket
+#                       after its receiver (not the receiver or the socket)
 #
 # The picture goes from the HDMI chip to the processor's camera input, the camera block scales
 # it to the screen, and mpv shows it. There is no sound from HDMI yet (linux/hdmiin/README.md

@@ -80,6 +80,7 @@ libsemanage-common
 libsemanage2
 libsepol2
 libsmartcols1
+libspa-0.2-bluetooth
 libsqlite3-0
 libssl3t64
 libstdc++6
