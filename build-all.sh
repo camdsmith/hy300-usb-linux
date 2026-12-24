@@ -7,8 +7,8 @@
 # 20 GB free (Docker's disk included); nothing else on the host. On an x86-64 host the arm64 root
 # filesystem is built under emulation, which needs QEMU's arm64 handler registered first
 # (Debian/Ubuntu: `sudo apt install qemu-user-static`). The script checks for it. A first run
-# from a fresh clone took a little over 20 minutes on a Mac with Apple silicon; it has not been
-# run on an x86-64 host yet, where it will take longer.
+# from a fresh clone took a little over 20 minutes on a Mac with Apple silicon, and an hour and 40
+# minutes on a four-core x86-64 PC.
 #
 # Every input is pinned and checked before it is used:
 #   Debian base image       by digest                                       linux/Dockerfile*

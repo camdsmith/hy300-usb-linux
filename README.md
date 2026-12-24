@@ -240,11 +240,11 @@ One command builds the stick image from a clean checkout:
 
 It writes `out/hy300-usb-linux.img.xz`, with `out/SHA256SUMS` and `out/BUILD-INFO.txt` beside it.
 
-You need Docker, `curl` and about 20 GB of free disk. It is written for Linux (x86-64 or arm64) and
-for a Mac with a Docker engine. So far it has only been run on a Mac with Apple silicon, where a
-build from a fresh clone with nothing cached took a little over 20 minutes. On an x86-64 Linux
-machine, install `qemu-user-static` first, because the arm64 system is built under emulation
-there. The script checks for it. That route has not been tried yet, and it will be slower.
+You need Docker, `curl` and about 20 GB of free disk. It runs on Linux (x86-64 or arm64) and on a Mac
+with a Docker engine. On an x86-64 Linux machine, install `qemu-user-static` first
+(`sudo apt install qemu-user-static`), because the arm64 system is built under emulation there; the
+script checks for it. A first build took about 20 minutes on a Mac with Apple silicon, and an hour and
+40 minutes on a four-core x86-64 PC with Ubuntu 22.04. It has not been tried on an arm64 Linux machine.
 
 The steps, in order. `STEPS="kernel wifi rootfs package image"` runs only the ones you name.
 
@@ -280,11 +280,11 @@ scripts/write-stick.sh some-image.img.xz       # another image
 scripts/write-stick.sh --check IMAGE DISK      # only compare a stick with an image
 ```
 
-It is made for macOS and Linux; it needs python3 and your password (sudo). It only accepts a removable USB disk of 7 GB to 300 GB, never one the computer
-is using itself, shows the stick it found and makes you type its name before anything is erased. After writing it reads the stick
-back and compares it with the image, area by area. A Mac mounts the stick the moment the write
-ends and changes a few sectors of the small partition's bookkeeping; the check allows for that
-and says so.
+It is made for macOS and Linux; it needs python3 and your password (sudo). It only accepts a
+removable USB disk of 7 GB to 300 GB, never one the computer is using itself, shows the stick it
+found and makes you type its name before anything is erased. After writing it reads the stick back
+and compares it with the image, area by area. A Mac mounts the stick the moment the write ends and
+changes a few sectors of the small partition's bookkeeping; the check allows for that and says so.
 
 Writing over a stick you have already used: the first start saved a copy of your projector's own
 Android recovery on the stick, as two files in `hy300-linux`: `stock-recovery-SERIAL.img` and
