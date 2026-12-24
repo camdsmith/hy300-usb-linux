@@ -75,10 +75,10 @@ USB socket is free for a keyboard or mouse. Start from the stick, open a termina
   not touched.
 - After it, every start is Linux. If the stick is in at power-on, the projector starts from the
   stick instead, so keep the stick: it is the way in if the installed system ever fails to start.
-- `hy300-android` is meant to bring Android back: it puts Android's own recovery back and has it
-  reset its data. **That way back has been written but not yet run on a real projector.** Until it
-  has, only install if you could live with restoring Android over a USB cable with Rockchip's
-  tools.
+- `hy300-android` brings Android back: it puts Android's own recovery back and has it reset its
+  data, so Android starts as new and the installed Linux is gone. **That has been done once, on
+  one projector.** If it ever fails, getting Android back needs a USB cable to a computer and
+  Rockchip's tools, so only install if you could live with that.
 
 ### Using it from another computer
 
@@ -264,8 +264,8 @@ Raspberry Pi Imager do not: copy that file off the stick yourself before you use
 into the stick's `hy300-linux` folder after. `--check` is for a stick that has just been
 written; one that has been used in a projector differs from the image in its first partition.
 
-How far this is tested: it has written one real stick, a 16 GB SanDisk on a Mac (3.9 GB in
-under six minutes, read back and good). The keeping and putting back of a saved Android
+How far this is tested: it has written a real stick twice, a 16 GB SanDisk on a Mac (3.9 GB in
+about six minutes each time, read back and good). The keeping and putting back of a saved Android
 recovery has only run against stand-in folders so far. On Linux it has read that same stick's details
 correctly and refused the disks it should (the one the computer runs from, and built-in
 storage), but it has not written a stick there yet. `scripts/test-write-stick.sh` runs the

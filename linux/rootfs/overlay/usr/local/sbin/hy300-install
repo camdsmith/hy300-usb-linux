@@ -68,7 +68,7 @@ echo "This installs Linux onto the projector's internal storage ($UD, $((have / 
 echo "  - Android's own apps and settings on this projector are erased."
 echo "  - Android itself and the bootloader are not touched; hy300-android brings Android back."
 echo "  - After this the projector starts Linux with no stick in."
-echo "  - EXPERIMENTAL: hy300-android, the way back, has not been run on a projector yet. If it"
+echo "  - EXPERIMENTAL: hy300-android, the way back, has worked once, on one projector. If it"
 echo "    fails, getting Android back needs a USB cable to a computer and Rockchip's tools."
 if [ "${1:-}" != --yes ]; then
 	printf 'Type INSTALL to go ahead: '; read -r a
