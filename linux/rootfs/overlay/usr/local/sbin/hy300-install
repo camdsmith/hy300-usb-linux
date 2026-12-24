@@ -4,8 +4,8 @@
 #   hy300-install          asks before it changes anything
 #   hy300-install --yes    does not ask (for scripts)
 #
-# What it does: writes the Linux kernel into `recovery` (Android's own recovery is back there once a desktop
-# has been up for a minute, see hy300-stickboot-rearm), sets the boot message in `misc`, so the
+# What it does: writes the Linux kernel into `recovery` (Android's own recovery is back there soon after the
+# desktop has come up, see hy300-stickboot-rearm), sets the boot message in `misc`, so the
 # projector's bootloader starts that kernel at every power-on, makes a filesystem labelled HY300INT on the
 # internal storage's `userdata` partition (Android's own apps and settings are wiped) and copies this
 # running system onto it. Android itself (boot, system, vendor) and the bootloader are not touched:
@@ -47,7 +47,7 @@ UD=$(part userdata) || die "no userdata partition found"
 MISC=$(part misc) || die "no misc partition found"
 REC=$(part recovery) || die "no recovery partition found"
 DISK=${UD%p*}
-# A minute after the desktop came up, Linux gives Android its recovery back: not at the same time as this.
+# Soon after the desktop has come up, Linux gives Android its recovery back: not at the same time as this.
 exec 9> /run/hy300-recovery.lock
 flock -n 9 || { say "waiting until the stick is ready for its next start (under a minute)"; flock 9; }
 

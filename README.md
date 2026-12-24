@@ -67,7 +67,7 @@ is back. The stick holds a note saying why in `hy300-linux/stickboot-last.log`.
    stick going in to the desktop. **Do not switch the projector off while it says Installing
    system update.** If the power does go at that moment, the next start should be Android, which
    repairs itself. Leave it running for ten minutes, without the stick, before you try again.
-5. Leave the stick in for at least three minutes after the desktop appears. In that time Linux puts
+5. Leave the stick in for at least two minutes after the desktop appears. In that time Linux puts
    Android's own recovery software back where it was and makes the stick ready for next time.
 
 If nothing happens within a minute of plugging the stick in, pull it out and push it back in.
@@ -76,7 +76,7 @@ does nothing after a few tries, yours is most likely a different version.
 
 Every start from the stick goes like this, not only the first.
 
-**If a start is cut short** (you pulled the stick or switched off before those three minutes were over),
+**If a start is cut short** (you pulled the stick or switched off before those two minutes were over),
 the stick stays switched off and Android ignores it. Then:
 
 1. Start Android without the stick and **leave it running for ten minutes**. It repairs its own recovery
@@ -204,7 +204,7 @@ driver for the Mali-G31 graphics chip and a Seekwave SWT6621S for Wi-Fi.
 Very little, and nothing that stays.
 
 - At each start, the Linux kernel is written into the projector's `recovery` partition (the part Android
-  uses to install updates) and read back to check it. A minute after the desktop has come up, Linux writes
+  uses to install updates) and read back to check it. Soon after the desktop has come up, Linux writes
   Android's own recovery back there, from the copy on the stick, and checks that too. Then everything is as
   it was. If a start is cut short before that, Android repairs its recovery by itself the next time it
   runs, which takes a few minutes.
@@ -252,9 +252,9 @@ rights over the system. Use it to watch and try things, not for banking or passw
 4. The projector's own bootloader starts the Linux kernel from `recovery`, with this project's device
    tree. The startup script (`linux/initramfs/init`) switches the USB socket to host mode, finds the Linux
    partition on the stick (ext4, labelled `HY300LINUX`) and starts the desktop.
-5. Once the desktop has been up for a minute, Linux writes Android's own recovery back, reads it back to
-   check it, and only then renames the package to `txupdate.zip` again (`hy300-stickboot-rearm`). The order
-   matters. Android would put its recovery back by itself some minutes after its next start, but a stick
+5. Ten seconds after the desktop has come up, Linux writes Android's own recovery back and reads it back to
+   check it. Once the desktop has been up for a minute, and only if that worked, it renames the package to
+   `txupdate.zip` again (both in `hy300-stickboot-rearm`). The order matters. Android would put its recovery back by itself some minutes after its next start, but a stick
    that is plugged in at that moment makes Android restart in the middle of that write, with orders to start
    recovery. The projector would then go to a half-written recovery at every start. This way Android finds
    nothing to repair, and as long as its recovery is not back the stick stays switched off.

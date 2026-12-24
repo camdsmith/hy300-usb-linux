@@ -20,8 +20,8 @@
 #   7. restart once into recovery through the boot-mode register (hy300-linux/reboot-recovery: the
 #      kernel's RESTART2 "recovery", not `reboot recovery`, whose AOSP init writes misc again)
 # Then U-Boot starts our kernel from `recovery` with our device tree, and our init mounts the stick's
-# ext4 partition (label HY300LINUX). Once its desktop has run 60 s, our Linux writes the saved copy of Android's
-# recovery back and renames the package to txupdate.zip again (/usr/local/sbin/hy300-stickboot-rearm).
+# ext4 partition (label HY300LINUX). Soon after its desktop is up, our Linux writes the saved copy of Android's
+# recovery back, and after a minute it renames the package to txupdate.zip again (/usr/local/sbin/hy300-stickboot-rearm).
 # If it does not get that far, Android puts its own recovery back some minutes after its next start
 # (/vendor/bin/install-recovery.sh). Never touched: boot, super, vbmeta, dtbo,
 # uboot, trust, the ID block, the GPT, userdata. On any refusal txupdate.zip is renamed

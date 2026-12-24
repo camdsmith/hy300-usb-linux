@@ -3,10 +3,11 @@
 #
 # To start Linux, the signed txupdate.zip on the stick (linux/usbinstall/hy300-stickboot.sh) writes our
 # kernel over Android's recovery and renames itself txupdate-pending.zip, so that a start that does not
-# reach Linux leaves Android with nothing to run. This script is started by hy300-desktop-start. Once a
-# desktop has been up for 60 s, that is the proof that Linux started, and it
-#   1. writes Android's own recovery back, from the copy the package saved on the stick, and reads it back;
-#   2. renames the package back to txupdate.zip, so the next "stick in" starts Linux again.
+# reach Linux leaves Android with nothing to run. This script is started by hy300-desktop-start. It
+#   1. ten seconds after the desktop has come up, writes Android's own recovery back, from the copy the package
+#      saved on the stick, and reads it back;
+#   2. once the desktop has been up for 60 s, which is the proof that this start worked, renames the package back to
+#      txupdate.zip, so the next "stick in" starts Linux again.
 # Android would do 1 by itself some time after its next start. But a stick that is plugged in while it does
 # that makes Android restart in the middle of the write, with orders to start recovery: the projector would
 # then go to a half-written recovery at every start. With 1 done here, Android finds nothing to write.
@@ -18,16 +19,8 @@
 # If something does not work, a note goes on the desktop that says what to do. The log is
 # /var/log/hy300/stickboot-rearm.log.
 say() { echo "$(date) $*"; }
-for i in $(seq 1 180); do pidof Xorg weston >/dev/null && break; sleep 1; done
-pidof Xorg weston >/dev/null || { say "no desktop after 180 s: not re-arming"; exit 0; }
-sleep 60
-pidof Xorg weston >/dev/null || { say "desktop gone within 60 s: not re-arming"; exit 0; }
 M=/run/hy300-stickfat
 NOTE=${HY300_TEST_NOTE:-/root/Desktop/STICK-NOT-READY.txt}
-mkdir -p "$M"
-# hy300-install and hy300-android write the same partitions: one at a time
-exec 9> "${HY300_TEST_LOCK:-/run/hy300-recovery.lock}"
-flock 9
 
 part() {   # partition name on the internal storage (controller ff390000) -> device node
 	for p in /sys/class/block/mmcblk*p*; do
@@ -36,26 +29,8 @@ part() {   # partition name on the internal storage (controller ff390000) -> dev
 	done
 	return 1
 }
-if [ -n "${HY300_TEST_DEVS:-}" ]; then
-	MISC=${HY300_TEST_MISC:-}; REC=${HY300_TEST_REC:-}; SER=${HY300_TEST_SER:-}
-else
-	MISC=$(part misc); REC=$(part recovery)
-	SER=$(tr -d '\0' < /proc/device-tree/serial-number 2>/dev/null)
-	UD=$(part userdata) && [ "$(dd if="$UD" bs=1 skip=1144 count=8 2>/dev/null)" = HY300INT ] && MISC=installed
-fi
 sha() { sha256sum | cut -d' ' -f1; }
 fresh() { sync; [ -n "${HY300_TEST_DEVS:-}" ] || echo 3 > /proc/sys/vm/drop_caches; }       # read the storage, not the memory
-
-# An armed stick makes Android leave "start recovery" in the projector's boot message, and Linux has to
-# clear it at the next start. So only go on if Linux can see that message and it is clear now (or if Linux
-# is installed here, which keeps it set on purpose). Otherwise the projector could end up starting recovery
-# for ever, with or without the stick.
-if [ "$MISC" != installed ]; then
-	fresh
-	[ -n "$MISC" ] && [ "$(dd if="$MISC" bs=32 count=1 2>/dev/null | wc -c)" = 32 ] &&
-		[ -z "$(dd if="$MISC" bs=32 count=1 2>/dev/null | tr -d '\0')" ] ||
-		{ say "the projector's boot message cannot be read or is not clear (${MISC:-no misc partition found}): not re-arming"; exit 0; }
-fi
 
 # rename FROM TO on the stick, also if something else holds the partition read-only
 ren() {
@@ -101,6 +76,8 @@ ready() {
 	elif ! give_back; then
 		[ ! -f "$M/txupdate.zip" ] || ren txupdate.zip txupdate-pending.zip
 		rc=2
+	elif [ "$STEP" = 1 ]; then
+		:
 	elif [ -f "$M/txupdate.zip" ]; then
 		say "$1: already armed"
 	else
@@ -116,12 +93,48 @@ ready() {
 	return $rc
 }
 
-worst=0
-for dev in ${HY300_TEST_DEVS:-/dev/sd[a-z][0-9]*}; do
-	[ -b "$dev" ] || [ -n "${HY300_TEST_DEVS:-}" ] || continue
-	ready "$dev"; r=$?
-	[ "$r" = 0 ] || worst=$r
-done
+# all of it once: STEP=1 only gives recovery back, STEP=2 also switches the package on. The result is in $worst.
+pass() {
+	STEP=$1
+	mkdir -p "$M"
+	# hy300-install and hy300-android write the same partitions: one at a time, and look again each time
+	exec 9> "${HY300_TEST_LOCK:-/run/hy300-recovery.lock}"
+	flock 9
+	if [ -n "${HY300_TEST_DEVS:-}" ]; then
+		MISC=${HY300_TEST_MISC:-}; REC=${HY300_TEST_REC:-}; SER=${HY300_TEST_SER:-}
+	else
+		MISC=$(part misc); REC=$(part recovery)
+		SER=$(tr -d '\0' < /proc/device-tree/serial-number 2>/dev/null)
+		UD=$(part userdata) && [ "$(dd if="$UD" bs=1 skip=1144 count=8 2>/dev/null)" = HY300INT ] && MISC=installed
+	fi
+	# An armed stick makes Android leave "start recovery" in the projector's boot message, and Linux has to
+	# clear it at the next start. So only go on if Linux can see that message and it is clear now (or if Linux
+	# is installed here, which keeps it set on purpose). Otherwise the projector could end up starting recovery
+	# for ever, with or without the stick.
+	if [ "$MISC" != installed ]; then
+		fresh
+		[ -n "$MISC" ] && [ "$(dd if="$MISC" bs=32 count=1 2>/dev/null | wc -c)" = 32 ] &&
+			[ -z "$(dd if="$MISC" bs=32 count=1 2>/dev/null | tr -d '\0')" ] ||
+			{ say "the projector's boot message cannot be read or is not clear (${MISC:-no misc partition found}): not re-arming"; exit 0; }
+	fi
+	worst=0
+	for dev in ${HY300_TEST_DEVS:-/dev/sd[a-z][0-9]*}; do
+		[ -b "$dev" ] || [ -n "${HY300_TEST_DEVS:-}" ] || continue
+		ready "$dev"; r=$?
+		[ "$r" = 0 ] || worst=$r
+	done
+	exec 9>&-
+}
+
+for i in $(seq 1 180); do pidof Xorg weston >/dev/null && break; sleep 1; done
+pidof Xorg weston >/dev/null || { say "no desktop after 180 s: not re-arming"; exit 0; }
+now() { cut -d. -f1 /proc/uptime; }
+start=$(now)
+sleep 10
+pass 1
+left=$((start + 60 - $(now))); [ "$left" -le 0 ] || sleep "$left"
+pidof Xorg weston >/dev/null || { say "desktop gone within 60 s: not re-arming"; exit 0; }
+pass 2
 
 RENAME="plug the stick into a computer, open the small partition (HY300STICK) and rename the file
 txupdate-pending.zip  to  txupdate.zip . (Windows may hide the .zip: then rename

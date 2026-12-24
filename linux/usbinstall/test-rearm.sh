@@ -10,7 +10,8 @@ set -u
 S=${REARM:-/src/rootfs/overlay/usr/local/sbin/hy300-stickboot-rearm}
 T=/t; mkdir -p $T/bin $T/mnt $T/other
 printf '#!/bin/sh\nexit ${PIDOF_RC:-0}\n' > $T/bin/pidof
-printf '#!/bin/sh\nexit 0\n' > $T/bin/sleep
+# sleep: returns at once; if /t/snap is there, it keeps what recovery and the stick hold at that moment
+printf '#!/bin/sh\n[ -e /t/snap ] || exit 0\nn=$(($(cat /t/snap) + 1)); echo $n > /t/snap; cp /t/rec /t/rec.$n; sync; cp /t/a.img /t/a.$n\n' > $T/bin/sleep
 chmod 755 $T/bin/pidof $T/bin/sleep
 head -c 4096 /dev/zero > $T/misc                     # the projector's boot message, clear
 { printf 'ANDROID!stock'; head -c 262131 /dev/urandom; } > $T/stock.img      # Android's own recovery
@@ -34,12 +35,13 @@ run() { PATH=$T/bin:$PATH HY300_TEST_DEVS="$1" HY300_TEST_MISC="${MISC-$T/misc}"
 rec() { case "$(sha256sum < $T/rec)" in "$(sha256sum < $T/stock.img)") echo android;; "$(sha256sum < $T/linux.img)") echo linux;; *) echo MIXED;; esac; }
 
 echo "A. the package is waiting: it is renamed back"
-L=$(stick $T/a.img txupdate-pending.zip); rm -f $T/note.txt; run "$L"
+L=$(stick $T/a.img txupdate-pending.zip); rm -f $T/note.txt; echo 0 > $T/snap; run "$L"; rm $T/snap
 ok "txupdate.zip is there" 'has "$L" txupdate.zip'
 ok "txupdate-pending.zip is gone" '! has "$L" txupdate-pending.zip'
 ok "log says re-armed" 'grep -q "re-armed on" $T/log.txt'
 ok "no note" '[ ! -e $T/note.txt ]'
 ok "and Android's own recovery is back in its place" '[ "$(rec)" = android ] && grep -q "read back: OK" $T/log.txt'
+ok "in two steps: recovery first, the package only after the minute" 'cmp -s $T/rec.1 $T/linux.img && cmp -s $T/rec.2 $T/stock.img && has $T/a.2 txupdate-pending.zip && ! has $T/a.2 txupdate.zip'
 losetup -d "$L"
 
 echo "B. already armed: nothing changes"
@@ -105,7 +107,7 @@ echo "J. recovery does not take the write"
 L=$(stick $T/j.img txupdate-pending.zip); cp $T/linux.img $T/rec; rm -f $T/note.txt
 printf '#!/bin/sh\ncase "$*" in *of=%s/rec*) exec /usr/bin/dd "$@" count=0;; esac\nexec /usr/bin/dd "$@"\n' $T > $T/bin/dd; chmod 755 $T/bin/dd
 printf 'X' | dd of=$T/rec bs=1 seek=9000 conv=notrunc 2>/dev/null; run "$L"; rm $T/bin/dd
-ok "tried twice, the stick stays switched off, and the note says what to do" 'has "$L" txupdate-pending.zip && [ "$(grep -c "did not read back right" $T/log.txt)" = 2 ] && grep -q "TEN MINUTES" $T/note.txt'
+ok "tried twice in each step, the stick stays switched off, and the note says what to do" 'has "$L" txupdate-pending.zip && [ "$(grep -c "did not read back right" $T/log.txt)" = 4 ] && grep -q "TEN MINUTES" $T/note.txt'
 losetup -d "$L"
 
 echo "K. the power goes before each command in turn, and in the middle of each write to recovery"

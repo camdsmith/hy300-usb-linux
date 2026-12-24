@@ -54,7 +54,7 @@ this stick in. Android says "System update" and the projector restarts twice. It
 two and a half minutes to reach the Linux desktop. If nothing happens within a minute, pull
 the stick out and push it back in.
 
-Leave the stick in for at least three minutes after the desktop appears. In that time Linux puts
+Leave the stick in for at least two minutes after the desktop appears. In that time Linux puts
 Android's own recovery software back where it was and makes the stick ready for next time.
 
 To get Android back: pull the stick out. The projector restarts into Android by itself.
