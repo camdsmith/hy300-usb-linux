@@ -148,8 +148,9 @@ Should work, but not tested yet:
 - volume: the panel has a volume control, and volume and mute key presses change it. That was
   tested with key presses sent by a test tool. The remote's volume and mute buttons send the
   same keys, but nobody has pressed them since the volume control went in
-- Bluetooth: the radio scans and finds nearby devices (`bluetoothctl` in a terminal); pairing has
-  not been tried, and there is no desktop tool for it yet
+- Bluetooth: the radio scans and finds nearby devices (`bluetoothctl` in a terminal). Pairing has not
+  been tried, and there is no desktop tool for it yet. Bluetooth speakers and headphones will not play
+  anything: that part of the sound system is not in the image
 - a keyboard and a mouse through a USB hub (a wireless keyboard and mouse receiver plugged
   straight into the socket works, on a projector with Linux installed)
 - turning the picture over for a ceiling mount: the tilt sensor reads correctly with the
