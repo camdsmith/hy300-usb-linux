@@ -13,6 +13,12 @@ You don't solder anything, you don't open the case and you don't need a cable to
 write one image to a USB stick, plug it in and switch the projector on. Pull the stick out and it is
 the same Android projector it was before.
 
+<p align="center">
+  <img src="docs/media/desktop.png" alt="The Xfce desktop with its menu open: web browser, file manager, terminal, settings" width="70%">
+  <br>
+  <sub>The desktop on the stick, at the projector's own 1024×600. For this screenshot the stick's system was run on a computer.</sub>
+</p>
+
 > This has been tested on one projector so far. The stick checks what it is running on before it
 > changes anything, but please read this page to the end before you try it.
 
