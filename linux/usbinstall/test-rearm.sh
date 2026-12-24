@@ -53,7 +53,8 @@ off() { has "$1" txupdate-pending.zip && ! has "$1" txupdate.zip; }
 on() { has "$1" txupdate.zip && ! has "$1" txupdate-pending.zip; }
 rec() { case "$(sha256sum < $T/rec)" in "$(sha256sum < $T/stock.img)") echo android;; "$(sha256sum < $T/linux.img)") echo linux;; *) echo MIXED;; esac; }
 state() { cat $T/init/run/recovery 2>/dev/null; }
-# (the shell is chosen here, so that the part with the power cuts can use bash)
+# (the shell is chosen here: the part with the power cuts needs bash, and the two with a stand-in for dd need a shell that
+# uses it, which busybox's own does not)
 give() {
 	local sh=${SHELL_FOR:-${BB:+$BB/sh}}
 	HY300_TEST=1 HY300_TEST_MISC="${MISC-$T/misc}" HY300_TEST_REC="${REC-$T/rec}" HY300_TEST_SER=AB12cd34 \
@@ -79,7 +80,7 @@ losetup -d "$L"
 echo "B. Android handed straight over, so the package is still on: it goes off before recovery is touched"
 L=$(stick $T/b.img txupdate.zip); cp $T/linux.img $T/rec; mkdir -p $T/dd
 printf '#!/bin/sh\ncase "$*" in *of=%s/rec*) ls /run/hy300-give-back > %s/during;; esac\nexec /usr/bin/dd "$@"\n' $T $T > $T/dd/dd; chmod 755 $T/dd/dd
-DDDIR=$T/dd give "$L"
+SHELL_FOR=/bin/sh DDDIR=$T/dd give "$L"
 ok "off during the write and after it" 'grep -q txupdate-pending.zip $T/during && ! grep -q "txupdate.zip" $T/during && off "$L" && [ "$(rec)" = android ]'
 losetup -d "$L"
 echo "C. it cannot or must not be done: recovery stays exactly as it is"
@@ -96,7 +97,7 @@ losetup -d "$L"; give /dev/none; ok "there is no stick" '[ "$(rec)" = linux ] &&
 L=$(stick $T/c.img txupdate.zip ro); give "$L"; ok "the package is on and the stick cannot be written" '[ "$(rec)" = linux ] && [ "$(state)" = linux ] && on "$L"'; losetup -d "$L"
 echo "D. recovery does not take the write"
 L=$(stick $T/d.img txupdate-pending.zip); cp $T/linux.img $T/rec; printf X | dd of=$T/rec bs=1 seek=9000 conv=notrunc 2>/dev/null
-printf '#!/bin/sh\ncase "$*" in *of=%s/rec*) exec /usr/bin/dd "$@" count=0;; esac\nexec /usr/bin/dd "$@"\n' $T > $T/dd/dd; DDDIR=$T/dd give "$L"
+printf '#!/bin/sh\ncase "$*" in *of=%s/rec*) exec /usr/bin/dd "$@" count=0;; esac\nexec /usr/bin/dd "$@"\n' $T > $T/dd/dd; SHELL_FOR=/bin/sh DDDIR=$T/dd give "$L"
 ok "tried twice, says linux" '[ "$(state)" = linux ] && [ "$(grep -c "did not read back right" $T/give.txt)" = 2 ] && off "$L"'
 losetup -d "$L"
 echo "E. several places to look: the one with our files is found"
