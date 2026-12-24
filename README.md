@@ -1,4 +1,10 @@
-# Linux on the HY300 projector, from a USB stick
+<p align="center">
+  <img src="docs/media/projector.jpg" alt="An HY300 projector: a white tube on a round stand, its lens lit, with a USB stick marked LINUX lying beside it" width="100%">
+  <br>
+  <sub>A computer drawing, not a photo. Sellers use more than one case, so yours may look different.</sub>
+</p>
+
+<h1 align="center">Linux on the HY300 projector, from a USB stick</h1>
 
 The HY300 is one of those cheap mini projectors that runs Android. This project lets it run an
 ordinary Linux desktop instead, straight off a USB stick.
@@ -320,6 +326,7 @@ The file names come from the test projectors. "unit3" is the TXCZ board this gui
 | `linux/wifi/` | builds the Seekwave Wi-Fi and Bluetooth driver |
 | `linux/hdmiin/` | the HDMI input chip's driver (RK628F) and how it was tested |
 | `scripts/` | tools for Android boot images and update zips, the stick image builder, and `write-stick.sh` and `wifi-settings.sh` for writing a stick and for a private image's Wi-Fi settings |
+| `scripts/render-projector.py` | draws the picture at the top of this page, in Blender. The shape is built by eye after shop pictures, so do not measure from it |
 
 ## Licence
 
