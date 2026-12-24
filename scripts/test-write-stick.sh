@@ -25,7 +25,7 @@ img[462:478] = entry(6144, 6144, 0x83)
 img[510:512] = b"\x55\xaa"
 open(sys.argv[1], "wb").write(img)
 PY
-xz -k -1 "$T/image.img" 2>/dev/null || python3 -c 'import lzma,sys; open(sys.argv[1]+".xz","wb").write(lzma.compress(open(sys.argv[1],"rb").read()))' "$T/image.img"
+gzip -n -c "$T/image.img" > "$T/image.img.gz"
 IMG=$T/image.img
 stick() { head -c $((${1:-8} * 1048576)) /dev/zero > "$T/stick"; }
 same() { head -c "$(wc -c < "$IMG" | tr -d ' ')" "$T/stick" | cmp -s - "$IMG"; }
@@ -40,39 +40,38 @@ ok "exit 0" '[ $RC = 0 ]'
 ok "the stick holds the image" same
 ok "says it matches exactly" 'grep -q "matches the image exactly" $T/out'
 
-echo "B. the same from the .xz image"
-stick; run "$IMG.xz"
+echo "B. the same from the .gz image"
+stick; run "$IMG.gz"
 ok "exit 0 and the stick holds the image" '[ $RC = 0 ] && same'
 
 SIZE=$(wc -c < "$IMG" | tr -d ' ')
-ok "the .xz image's size is read from the end of the file" '[ "$(python3 "$HERE/stickio.py" size "$IMG.xz")" = "$SIZE" ]'
-python3 - "$IMG" "$T/two.img.xz" "$T/padded.img.xz" <<'PY'
-import lzma, sys
-data = open(sys.argv[1], "rb").read()
-half = len(data) // 2 + 4096
-a, b = lzma.compress(data[:half]), lzma.compress(data[half:], preset=1)
-open(sys.argv[2], "wb").write(a + b)                # two packed parts joined
-open(sys.argv[3], "wb").write(a + bytes(8) + b)     # the same with padding between the two
-open(sys.argv[3] + ".end.xz", "wb").write(a + b + bytes(4))   # and with padding after the last
-PY
-ok "and from an .xz made of two parts joined together" '[ "$(python3 "$HERE/stickio.py" size "$T/two.img.xz")" = "$SIZE" ]'
-stick; run "$T/two.img.xz"
+ok "the .gz image's size" '[ "$(python3 "$HERE/stickio.py" size "$IMG.gz")" = "$SIZE" ]'
+half=$((SIZE / 2 + 4096))
+{ head -c $half "$IMG" | gzip -n; tail -c +$((half + 1)) "$IMG" | gzip -n -1; } > "$T/two.img.gz"
+ok "and of a .gz made of two parts joined together" '[ "$(python3 "$HERE/stickio.py" size "$T/two.img.gz")" = "$SIZE" ]'
+stick; run "$T/two.img.gz"
 ok "which also writes whole" '[ $RC = 0 ] && same'
-stick; run "$T/padded.img.xz"
-ok "two parts with padding between them: refused, nothing written" '[ $RC = 1 ] && grep -q "has padding" $T/out && [ "$(tr -d "\000" < $T/stick | wc -c)" -eq 0 ]'
-stick; run "$T/padded.img.xz.end.xz"
-ok "padding after the last part: refused, nothing written" '[ $RC = 1 ] && grep -q "has padding" $T/out && [ "$(tr -d "\000" < $T/stick | wc -c)" -eq 0 ]'
-head -c $((SIZE / 2)) "$IMG.xz" > "$T/cut.img.xz"
-python3 "$HERE/stickio.py" size "$T/cut.img.xz" > "$T/out" 2>&1; RC=$?
-ok "an .xz file cut short gives an error, not a size, and says what to do" '[ $RC != 0 ] && grep -q "Download it" $T/out && ! grep -q Traceback $T/out'
-for bad in empty few page; do
-	case $bad in empty) : > "$T/odd.img.xz";; few) printf abc > "$T/odd.img.xz";; page) echo '<!DOCTYPE html><html>Not found</html>' > "$T/odd.img.xz";; esac
-	python3 "$HERE/stickio.py" size "$T/odd.img.xz" > "$T/out" 2>&1; RC=$?
-	ok "a file that is no .xz at all ($bad): says to download it again" '[ $RC != 0 ] && grep -q "Download it" $T/out && ! grep -q Traceback $T/out'
+{ cat "$IMG"; head -c 1048576 /dev/zero; } | gzip -n > "$T/longer.img.gz"
+ok "an image with something after its last partition: the whole size" '[ "$(python3 "$HERE/stickio.py" size "$T/longer.img.gz")" = "$((SIZE + 1048576))" ]'
+for cut in 2 16; do
+	head -c $(( $(wc -c < "$IMG.gz") * (cut - 1) / cut )) "$IMG.gz" > "$T/cut.img.gz"
+	python3 "$HERE/stickio.py" size "$T/cut.img.gz" > "$T/out" 2>&1; RC=$?
+	ok "a .gz file with its last 1/$cut missing gives an error, not a size, and says what to do" '[ $RC != 0 ] && grep -q "Download it" $T/out && ! grep -q Traceback $T/out'
+	stick; run "$T/cut.img.gz"
+	ok "and nothing is written from it" '[ $RC = 1 ] && [ "$(tr -d "\000" < $T/stick | wc -c)" -eq 0 ]'
 done
-cp "$IMG.xz" "$T/bad.img.xz"; printf 'XXXX' | dd of="$T/bad.img.xz" bs=1 seek=$(( $(wc -c < "$IMG.xz") / 2 )) conv=notrunc 2>/dev/null
-stick; run "$T/bad.img.xz"
-ok "an .xz file damaged in the middle: says it is the file, not the stick" '[ $RC = 1 ] && grep -q "THE IMAGE FILE IS DAMAGED" $T/out && ! grep -q "try another stick" $T/out'
+head -c $((SIZE / 2)) "$IMG" | gzip -n > "$T/half.img.gz"; stick; run "$T/half.img.gz"
+ok "half an image, packed: refused, nothing written" '[ $RC = 1 ] && grep -q "cut short" $T/out && [ "$(tr -d "\000" < $T/stick | wc -c)" -eq 0 ]'
+for bad in empty few page; do
+	case $bad in empty) : > "$T/odd.img.gz";; few) printf abc > "$T/odd.img.gz";; page) echo '<!DOCTYPE html><html>Not found</html>' > "$T/odd.img.gz";; esac
+	python3 "$HERE/stickio.py" size "$T/odd.img.gz" > "$T/out" 2>&1; RC=$?
+	ok "a file that is no .gz at all ($bad): says to download it again" '[ $RC != 0 ] && grep -q "Download it" $T/out && ! grep -q Traceback $T/out'
+done
+cp "$IMG.gz" "$T/other.img.xz"; stick; run "$T/other.img.xz"
+ok "an .xz: says to unpack it first, nothing written" '[ $RC = 1 ] && grep -q "Unpack this one first" $T/out && [ "$(tr -d "\000" < $T/stick | wc -c)" -eq 0 ]'
+cp "$IMG.gz" "$T/bad.img.gz"; printf 'XXXX' | dd of="$T/bad.img.gz" bs=1 seek=$(( $(wc -c < "$IMG.gz") / 2 )) conv=notrunc 2>/dev/null
+stick; run "$T/bad.img.gz"
+ok "a .gz file damaged in the middle: says it is the file, not the stick" '[ $RC = 1 ] && grep -q "THE IMAGE FILE IS DAMAGED" $T/out && ! grep -q "try another stick" $T/out'
 
 head -c $((SIZE / 2)) "$IMG" > "$T/half.img"; stick; run "$T/half.img"
 ok "an unpacked image cut to half its size: refused, nothing written" '[ $RC = 1 ] && grep -q "cut short" $T/out && [ "$(tr -d "\000" < $T/stick | wc -c)" -eq 0 ]'

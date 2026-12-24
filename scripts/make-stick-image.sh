@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Build one flashable USB-stick image (write it with balenaEtcher, Raspberry Pi Imager or dd).
+# Build one flashable USB-stick image (write it with Raspberry Pi Imager, balenaEtcher or write-stick.sh).
 #
 #   scripts/make-stick-image.sh STICK_DIR ROOT_EXT4 OUT.img
 #

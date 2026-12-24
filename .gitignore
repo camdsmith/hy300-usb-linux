@@ -1,6 +1,6 @@
 out/
 *.img
-*.img.xz
+*.img.gz
 *.tar.gz
 testkey.*
 *.pk8

@@ -52,15 +52,15 @@ again, and Android is back. The stick usually holds a note saying why in `hy300-
 
 ## How to use it
 
-1. Download `hy300-usb-linux.img.xz` from the [Releases](../../releases) page. You can also
-   [build it yourself](#build-it-yourself).
-2. Write it to the stick with [balenaEtcher](https://etcher.balena.io) or Raspberry Pi Imager. If you
-   have this repository on a Mac or a Linux computer, `scripts/write-stick.sh IMAGE` does it from a
-   terminal and reads the stick back afterwards to check it ([more
-   below](#writing-the-stick-from-a-terminal)). The test sticks were all written with that script; the
-   two programs have not been tried with this image yet. If Windows then says that you need to format
-   the disk before you can use it, press Cancel: that is the Linux part of the stick, which Windows
-   cannot read.
+1. Download `hy300-usb-linux.img.gz` from the [Releases](../../releases) page. You don't have to unpack
+   it. You can also [build it yourself](#build-it-yourself).
+2. Write it to the stick with [Raspberry Pi Imager](https://www.raspberrypi.com/software/) or
+   [balenaEtcher](https://etcher.balena.io). In Raspberry Pi Imager, pick **Use custom** at the end of the
+   list of systems, then the file; if it offers to change any settings, say no. Let the program finish
+   checking the stick. If it says that something does not match, write the stick again. If Windows says
+   that you need to format the disk before you can use it, press Cancel: that is the Linux part of the
+   stick, which Windows cannot read. (On a Mac or a Linux computer there is also
+   [a script for the terminal](#writing-the-stick-from-a-terminal).)
 3. Start the projector as you normally would and wait for Android's home screen. Then plug the
    stick in.
 4. Wait. Android says **System update**. The projector restarts and says **Installing system
@@ -101,9 +101,9 @@ That is the copy Linux puts back each time.
 ### Getting back to Android
 
 Wait until the two minutes of step 5 are over. If you have just saved something, wait ten seconds as well,
-because Linux writes to the stick with a short delay. Then pull the stick out. The projector restarts into Android by itself. Switching it off at the wall
-and starting it without the stick does the same. (At the wall, because the remote's power button does
-nothing while Linux is running.)
+because Linux writes to the stick with a short delay. Then pull the stick out. The projector restarts into
+Android by itself. Switching it off at the wall and starting it without the stick does the same. (At the
+wall, because the remote's power button does nothing while Linux is running.)
 
 ### Wi-Fi
 
@@ -286,7 +286,7 @@ One command builds the stick image from a clean checkout:
 ./build-all.sh
 ```
 
-It writes `out/hy300-usb-linux.img.xz`, with `out/SHA256SUMS` and `out/BUILD-INFO.txt` beside it.
+It writes `out/hy300-usb-linux.img.gz`, with `out/SHA256SUMS` and `out/BUILD-INFO.txt` beside it.
 
 You need Docker, `curl` and about 20 GB of free disk. It runs on Linux (x86-64 or arm64) and on a Mac
 with a Docker engine. On an x86-64 Linux machine, install `qemu-user-static` first (`sudo apt install
@@ -310,6 +310,10 @@ by its signature, and zig, the Wi-Fi driver and the signing key by sha256. The D
 whatever deb.debian.org has that day, and `out/rootfs/manifest.txt` lists the versions that went
 in. So two builds do the same thing but are not byte-for-byte identical.
 
+The image is packed as `.gz` although `.xz` would be smaller. balena's command line program (26.3.5), which writes
+sticks with the same code as balenaEtcher, wrote a wrong stick from an `.xz` all three times it was tried, and a
+right one from the `.gz`.
+
 Options. Write them in front of the command, for example `WIFI_CONF=private/wifi.conf ./build-all.sh`:
 
 - `AUTHKEY="ssh-ed25519 AAAA..."` puts one ssh public key in for root.
@@ -325,7 +329,7 @@ Options. Write them in front of the command, for example `WIFI_CONF=private/wifi
 
 ```sh
 scripts/write-stick.sh                         # the image in out/; it finds the stick and asks first
-scripts/write-stick.sh some-image.img.xz       # another image
+scripts/write-stick.sh some-image.img.gz       # another image
 scripts/write-stick.sh --check IMAGE DISK      # only compare a stick with an image
 ```
 
@@ -341,7 +345,7 @@ recovery on the stick, as two files in `hy300-linux`: `stock-recovery-SERIAL.img
 them when you run it from the stick. (The installed system keeps a copy of its own, and `hy300-android` finds
 that one if the stick has lost them.) The script copies them to `~/hy300-saved-recovery`
 on the computer before it writes and puts them back on the stick afterwards, checking them both times.
-balenaEtcher and Raspberry Pi Imager do not: copy both files off the stick yourself before you use them,
+Raspberry Pi Imager and balenaEtcher do not: copy both files off the stick yourself before you use them,
 and back into the stick's `hy300-linux` folder after.
 
 `--check` is for a stick that has just been written. Linux writes to the stick at every start, so one
@@ -349,13 +353,14 @@ that has been started in a projector always differs, and so may one that was plu
 that opens sticks by itself. The check then says NOT GOOD although nothing is wrong with the stick.
 
 How far this is tested: on a Mac it has written a real stick, a 16 GB SanDisk, several times (3.9 GB in
-about six minutes, read back and good). On Linux it has written an emulated USB stick in a virtual
-machine running Debian 13: a new stick, then the same one again with a saved Android recovery on it,
-which was back afterwards, unchanged. It refused the computer's own disk and a stick the computer was
-using. On a PC with Ubuntu 22.04 it has written that same SanDisk, with a
-saved Android recovery on it: written and read back in ten minutes, an exact match, and the saved recovery was
-back afterwards. `scripts/test-write-stick.sh` runs quick checks on
-stand-in files on either.
+about six minutes, read back and good). On a PC with Ubuntu 22.04 it has written the same stick with a saved
+Android recovery on it: ten minutes, an exact match, and the saved recovery was back afterwards. In a virtual
+machine with Debian 13 it refused the computer's own disk and a stick the computer was using.
+`scripts/test-write-stick.sh` runs quick checks on stand-in files on either.
+
+The other two programs have written that stick as well, on the same PC and from the command line (Raspberry Pi
+Imager 2.1.0, balena's program 26.3.5). Both times it matched the image byte for byte. Their versions with windows
+and buttons have not been tried.
 
 ### Testing without a projector
 

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# One command, from a clean checkout to a USB-stick image you can write with balenaEtcher:
+# One command, from a clean checkout to a USB-stick image:
 #
-#   ./build-all.sh          ->  out/hy300-usb-linux.img.xz, out/SHA256SUMS, out/BUILD-INFO.txt
+#   ./build-all.sh          ->  out/hy300-usb-linux.img.gz, out/SHA256SUMS, out/BUILD-INFO.txt
 #
 # Needs Docker (a Linux host, x86-64 or arm64, or a Mac with a Docker engine), curl and about
 # 20 GB free (Docker's disk included); nothing else on the host. On an x86-64 host the arm64 root
@@ -166,19 +166,20 @@ if has image; then
 	[ -f "$OUT/stickboot/stick/txupdate.zip" ] || die "no out/stickboot (run the package step)"
 	made_for "$OUT/rootfs/built-for" || die "out/rootfs was not finished, or was made for another kernel build: run the wifi and rootfs steps"
 	made_for "$OUT/stickboot/built-for" || die "out/stickboot was not finished, or was made for another kernel build: run the package step"
-	rm -f "$OUT/hy300-usb-linux.img" "$OUT/hy300-usb-linux.img.xz"
+	rm -f "$OUT/hy300-usb-linux.img" "$OUT/hy300-usb-linux.img.gz"
+	# .gz and not the smaller .xz: balena's writing program (tried: 26.3.5) wrote a wrong stick from an .xz every time
 	run "$TAG" "set -e
 		scripts/make-stick-image.sh out/stickboot/stick out/rootfs/root.ext4 out/hy300-usb-linux.img
 		sha256sum out/hy300-usb-linux.img | cut -d' ' -f1 > out/img.sha256
-		xz -T0 -6 out/hy300-usb-linux.img"
+		gzip -n out/hy300-usb-linux.img"
 	IMG_SHA=$(cat "$OUT/img.sha256"); rm -f "$OUT/img.sha256"
-	(cd "$OUT" && { sha256sum hy300-usb-linux.img.xz 2>/dev/null || shasum -a 256 hy300-usb-linux.img.xz; } > SHA256SUMS)
+	(cd "$OUT" && { sha256sum hy300-usb-linux.img.gz 2>/dev/null || shasum -a 256 hy300-usb-linux.img.gz; } > SHA256SUMS)
 	{
 		echo "HY300 USB Linux stick image, built $(date -u '+%Y-%m-%d %H:%M UTC') from commit $REV"
 		[ ! -f "$OUT/rootfs/PRIVATE" ] ||
 			echo "PRIVATE IMAGE, do not share: it carries $(paste -sd, "$OUT/rootfs/PRIVATE" | sed 's/,/ and /')"
 		echo "image (uncompressed)   $IMG_SHA  hy300-usb-linux.img"
-		echo "image (xz)             $(sha "$OUT/hy300-usb-linux.img.xz")  hy300-usb-linux.img.xz"
+		echo "image (packed)         $(sha "$OUT/hy300-usb-linux.img.gz")  hy300-usb-linux.img.gz"
 		echo "kernel Image           $(sha "$OUT/kernel/Image")"
 		echo "TXCZ device tree       $(sha "$OUT/kernel/rk3326-hy300-txcz.dtb")"
 		echo "recovery image         $(sha "$OUT/u3rec.img")  u3rec.img"
@@ -192,6 +193,6 @@ if has image; then
 	say "done"
 	cat "$OUT/BUILD-INFO.txt"
 	echo
-	echo "Write out/hy300-usb-linux.img.xz to a USB stick of 8 GB or more: scripts/write-stick.sh writes and"
-	echo "checks it from a terminal (macOS, Linux); balenaEtcher reads the .xz directly too."
+	echo "Write out/hy300-usb-linux.img.gz to a USB stick of 8 GB or more: scripts/write-stick.sh writes and"
+	echo "checks it from a terminal (macOS, Linux); Raspberry Pi Imager and balenaEtcher take the .gz as it is."
 fi

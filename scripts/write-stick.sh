@@ -2,7 +2,7 @@
 # Write the stick image to a USB stick and check it. For macOS and Linux.
 #
 #   scripts/write-stick.sh                    the image ./build-all.sh made; asks which stick
-#   scripts/write-stick.sh IMAGE              another image (.img or .img.xz)
+#   scripts/write-stick.sh IMAGE              another image (.img or .img.gz)
 #   scripts/write-stick.sh IMAGE DISK         name the stick: disk4 on a Mac, sdb on Linux
 #   scripts/write-stick.sh --check IMAGE DISK only compare a stick with an image; writes nothing
 #
@@ -21,7 +21,7 @@
 #
 # It needs python3, and your password once (sudo), because writing to a raw disk is
 # not allowed otherwise. Run it in a terminal on the computer the stick is plugged into.
-# balenaEtcher or Raspberry Pi Imager do the same job with a window and buttons.
+# Raspberry Pi Imager and balenaEtcher do the same job with a window and buttons.
 set -uo pipefail
 HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 IO="$HERE/stickio.py"
@@ -66,7 +66,7 @@ case "${1:-}" in -h|--help) usage;; -*) usage;; esac
 IMAGE=${1:-}; DISK=${2:-}
 [ $# -le 2 ] || usage
 if [ -z "$IMAGE" ]; then
-	for f in "$HERE/../out/hy300-usb-linux.img" "$HERE/../out/hy300-usb-linux.img.xz"; do
+	for f in "$HERE/../out/hy300-usb-linux.img" "$HERE/../out/hy300-usb-linux.img.gz"; do
 		[ -f "$f" ] && { IMAGE=$f; break; }
 	done
 	[ -n "$IMAGE" ] || die "no image given and none in out/ (run ./build-all.sh, or name an image)"
@@ -134,7 +134,7 @@ objection() {
 	IFS='|' read -r bytes usb removable _ <<< "$f"
 	used=$(in_use "$1"); [ -z "$used" ] || { echo "$used"; return; }
 	[ "$usb" = yes ] || { echo "it is not a writable USB disk"; return; }
-	[ "$removable" = yes ] || { echo "it is not marked removable (a backup drive, or one of the fast sticks: write those with balenaEtcher or Raspberry Pi Imager)"; return; }
+	[ "$removable" = yes ] || { echo "it is not marked removable (a backup drive, or one of the fast sticks: write those with Raspberry Pi Imager or balenaEtcher)"; return; }
 	[ "$bytes" -ge "$MIN" ] || { echo "it is smaller than 7 GB"; return; }
 	[ "$bytes" -le "$MAX" ] || { echo "it is larger than 300 GB, which looks like a backup drive and not a stick"; return; }
 }
@@ -142,7 +142,7 @@ objection() {
 if [ -z "$DISK" ]; then
 	found=()
 	for d in $(candidates); do [ -z "$(objection "$d")" ] && found+=("$d"); done
-	[ ${#found[@]} -gt 0 ] || die "no USB stick found (7 GB to 300 GB, marked removable). Plug one in, or try another socket. Some fast sticks are not marked removable: write those with balenaEtcher or Raspberry Pi Imager."
+	[ ${#found[@]} -gt 0 ] || die "no USB stick found (7 GB to 300 GB, marked removable). Plug one in, or try another socket. Some fast sticks are not marked removable: write those with Raspberry Pi Imager or balenaEtcher."
 	echo "USB sticks found:"
 	for d in "${found[@]}"; do f=$(facts "$d"); IFS='|' read -r b _ _ n <<< "$f"; echo "  $d   $(human "$b")   $n"; done
 	if [ ${#found[@]} = 1 ]; then DISK=${found[0]}; else
