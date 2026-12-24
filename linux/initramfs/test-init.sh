@@ -11,14 +11,14 @@ set -u
 HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 INIT=${INIT:-$HERE/init}; GIVE=${GIVE:-$HERE/hy300-give-back}           # (other files, to see whether the test notices)
 BB=$(command -v busybox || ls /opt/busybox-arm64/usr/bin/busybox /opt/busybox-arm64/bin/busybox 2>/dev/null | head -n 1)
-[ -n "$BB" ] && "$BB" true || { echo "needs a busybox that runs here"; exit 1; }
+[ -n "$BB" ] && "$BB" usleep 1 || { echo "needs a busybox that runs here"; exit 1; }
 TOP=$(mktemp -d); trap 'rm -rf "$TOP"' EXIT
 ok() { if eval "$2"; then echo "  ok   $1"; else echo "  FAIL $1"; fi; }
 
 # The stand-ins. Shell functions, because BusyBox's shell uses its own commands before it looks for programs.
 cat > "$TOP/standins" <<'EOF'
 rec() { echo "$*" >> "$BOX/record"; }
-sleep() { command usleep $(( $1 * 20000 )); }
+sleep() { "$BB" usleep $(( $1 * 20000 )); }
 usleep() { :; }
 sync() { :; }
 ifconfig() { :; }
@@ -37,10 +37,10 @@ dd() {
 	local to a; for a in "$@"; do case "$a" in of=*) to=${a#of=};; esac; done
 	case "$to" in "$BOX"/dev/mmcblk*) readonly_now "$to" && { rec "REFUSED: ${to##*/} is read-only"; return 1; }; [ -e "$BOX/broken-misc" ] && [ "${to##*/}" = mmcblk2p4 ] && return 1; rec "write ${to##*/}"
 		case "$to" in
-		*p4) command usleep 100000;;            # slow, so that anything that does not wait for it is caught
+		*p4) "$BB" usleep 100000;;            # slow, so that anything that does not wait for it is caught
 		*p8) { [ -z "$(head -c 32 "$BOX/dev/mmcblk2p4" | tr -d '\0')" ] && [ ! -e "$BOX/stick/txupdate.zip" ]; } || rec "UNSAFE";;
 		esac;; esac
-	command dd "$@"
+	"$BB" dd "$@"
 }
 findfs() {
 	case "$1" in
@@ -58,7 +58,7 @@ mount() {
 	esac
 }
 umount() { [ ! -L "$1" ] || { rm "$1"; mkdir "$1"; }; }
-chroot() { local d; rec "desktop"; for d in $(cat "$BOX/desktop-goes" 2>/dev/null); do command usleep $(( ${d#*:} * 20000 )); case "$d" in up:*) : > "$BOX/up";; down:*) rm -f "$BOX/up";; esac; done; }
+chroot() { local d; rec "desktop"; for d in $(cat "$BOX/desktop-goes" 2>/dev/null); do "$BB" usleep $(( ${d#*:} * 20000 )); case "$d" in up:*) : > "$BOX/up";; down:*) rm -f "$BOX/up";; esac; done; }
 pidof() { [ -e "$BOX/up" ] && echo 300; }
 restart() { rec "RESTART"; kill -9 -"$(cat "$BOX/group")"; }
 EOF
@@ -85,7 +85,7 @@ projector() {
 	printf '#!%s true\n' "$BB" > "$S/bin/busybox"
 	printf '#!%s sh\necho "panel $*" >> %s/record; echo "sent: everything"\n' "$BB" "$S" > "$S/bin/txcz-panel"; chmod 755 "$S"/bin/*
 	local f; for f in "$INIT:init" "$GIVE:bin/hy300-give-back"; do
-		{ echo "#!$BB sh"; echo "BOX=$S; . $TOP/standins"
+		{ echo "#!$BB sh"; echo "BOX=$S; BB=$BB; . $TOP/standins"
 		  sed -E -e "s#(^|[\" =(>'])/(proc|sys|dev|run|mnt|bin|sbin|tmp)/#\1$S/\2/#g" -e 's#\[ -c #[ -e #g' -e "s#> $S/dev/(tty1|kmsg)#>> $S/dev/\1#g" -e "s#echo b > $S/proc/sysrq-trigger#restart#" -e "s#(txcz-panel|u3lcd) init#$S/bin/txcz-panel init#" "${f%%:*}"; } > "$S/${f##*:}"
 		chmod 755 "$S/${f##*:}"
 	done
