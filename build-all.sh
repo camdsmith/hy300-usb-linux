@@ -153,10 +153,10 @@ if has package; then
 	run "$TAG" "set -e
 		s=\$(openssl x509 -in out/keys/testkey.x509.pem -noout -serial)
 		[ \"\$s\" = serial=$CERT_SERIAL ] || { echo \"certificate \$s is not the firmware's ($CERT_SERIAL)\"; exit 1; }
-		linux/usbinstall/make-recovery.sh out/kernel/Image out/kernel/rk3326-hy300-txcz.dtb default out/u3rec.img
+		linux/usbinstall/make-recovery.sh out/kernel/Image out/kernel/rk3326-hy300-txcz.dtb out/linux-recovery.img
 		rm -rf out/stickboot
 		HY300_OTA_KEY=out/keys/testkey.pk8 HY300_OTA_CERT=out/keys/testkey.x509.pem \
-			linux/usbinstall/make-stickboot.sh out/stickboot out/u3rec.img"
+			linux/usbinstall/make-stickboot.sh out/stickboot out/linux-recovery.img"
 	sha "$OUT/kernel/Image" > "$OUT/stickboot/built-for"
 fi
 
@@ -182,7 +182,7 @@ if has image; then
 		echo "image (packed)         $(sha "$OUT/hy300-usb-linux.img.gz")  hy300-usb-linux.img.gz"
 		echo "kernel Image           $(sha "$OUT/kernel/Image")"
 		echo "TXCZ device tree       $(sha "$OUT/kernel/rk3326-hy300-txcz.dtb")"
-		echo "recovery image         $(sha "$OUT/u3rec.img")  u3rec.img"
+		echo "recovery image         $(sha "$OUT/linux-recovery.img")  linux-recovery.img"
 		echo "txupdate.zip           $(sha "$OUT/stickboot/stick/txupdate.zip")"
 		echo "reboot-recovery        $(sha "$OUT/stickboot/stick/hy300-linux/reboot-recovery")"
 		echo "root filesystem        $(sha "$OUT/rootfs/root.ext4")  root.ext4"

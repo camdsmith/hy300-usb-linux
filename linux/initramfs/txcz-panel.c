@@ -1,35 +1,38 @@
 /*
- * u3lcd: initialise the HY300 TXCZ board's LCD panel controller from Linux userland, exactly as its
- * own Android kernel does it. Nothing here touches storage.
+ * txcz-panel: starts the LCD panel of the HY300's TXCZ board. Without this the lamp is lit but there is no picture.
  *
- *   u3lcd show     print the pins and the sequence (no pin is changed)
- *   u3lcd init     the vendor sequence: controller reset, 26 setting blocks, 2 extra blocks
- *   u3lcd on       one more block, 0x29 ("display on"): the vendor table has it, its code never sends it
+ *   txcz-panel show     print the pins and everything that would be sent (changes nothing)
+ *   txcz-panel init     reset the panel's controller, then send its settings: 26 blocks and 2 extra ones
+ *   txcz-panel on       send one more block, 0x29 ("display on"): in Android's table, but Android never sends it
  *
- * Decoded from the board's vendor kernel (Linux 4.19.232, built by txcz 26 Aug 2025; symbols
- * from vmlinux-to-elf): TXCZ added the whole thing inline to panel_simple_probe (ffffff80086b9c38),
- * after drm_panel_add, unconditionally. The vendor tree names the three serial pins spi-sdi/scl/cs
- * but has no rockchip,cmd-type, so Rockchip's own SPI code never runs; the probe code drives them
- * with gpio_request + gpiod_direction_output_raw, by number:
- *   65 GPIO2_A1 led_cs   66 GPIO2_A2 led_cl   67 GPIO2_A3 led_da
- *   111 GPIO3_B7 led_stb 117 GPIO3_C5 led_rst (11 GPIO0_B3 fan, 107 GPIO3_B3 Lcd_power: not ours)
- * ("led_" is TXCZ's naming; the data are LCD controller commands: 0x11 sleep out, 0x36, gamma 0xc8 ...)
- * The vendor order, with its delays (__const_udelay / msleep arguments):
- *   stb=1, cs=1; rst=0, 100 ms; rst=1, 100 ms; stb=0;
- *   block r = 0..25 (bytes rows[r][0..row_len[r]-1]), 200 ms extra after block 24:
- *     cs=0, 10 us; per byte, 8 bits MSB first: 1 us, da=bit, cl=0, 2 us, cl=1;
- *     10 us, cs=1, da=1, cl=1
- *   stb=1 (fan=1), stb=0; groups g = 0,1 (grp[g][0..4]): cl=0, cs=0, 10 us, bytes as above,
- *     10 us, cs=1, da=1, cl=1;
- *   da=0, cl=0, 100 ms, stb=1; (fan=1, 1.5 s, Lcd_power=1: the lamp, left to the caller).
- * End state matches Android's recovery (per /sys/kernel/debug/gpio): cs hi, cl lo, da lo,
- * stb hi, rst hi.
+ * The panel has a small controller of its own, which wakes up without settings (gamma, timing, which way round the
+ * picture is). Android sends them at every start, from code that the maker of the board added to its kernel (Linux
+ * 4.19.232, inside panel_simple_probe at ffffff80086b9c38). Its device tree only names the pins (spi-cs, spi-scl,
+ * spi-sdi), and there is no data sheet. So this tool does what that code does, as read from its machine code: the same
+ * bytes, in the same order, with the same waits. The bytes are LCD commands: 0x11 ends sleep, 0x36 is the direction of
+ * the picture, 0xc8 the gamma curve.
  *
- * Pins through /dev/mem: GPIO2 0xff260000 bits 1-3, GPIO3 0xff270000 bits 15 and 21 (data 0x00,
- * direction 0x04), read-modify-write of those bits only. GPIO3_B7 is the tree's power-enable hog
- * (left high by the kernel); this tool drops it low for the blocks as the vendor does and leaves it
- * high. The pin mux (GPIO function) comes from the tree (lcd_ctl_pins on the panel node).
- * Refuses on anything but the TXCZ tree (compatible hy300,txcz-unit3): the Q2707 board's GPIO3 bits differ.
+ * They go out bit by bit over GPIO pins. In brackets, the number and the name that Android's kernel uses:
+ *   GPIO2_A1  select (65, led_cs)      GPIO3_B7  strobe (111, led_stb)
+ *   GPIO2_A2  clock  (66, led_cl)      GPIO3_C5  the controller's reset (117, led_rst)
+ *   GPIO2_A3  data   (67, led_da)
+ * Android's code also switches on the fan (11, GPIO0_B3) and, 1.5 s later, the lamp (107, GPIO3_B3). This tool leaves
+ * those two alone.
+ *
+ * What init does, in this order:
+ *   strobe high, select high; reset low for 100 ms, then high for 100 ms; strobe low;
+ *   blocks 0 to 25, with 200 ms extra after block 24. One block is: select low, 10 us; for every bit, highest first:
+ *     1 us, set data, clock low, 2 us, clock high; then 10 us, and select, data and clock high;
+ *   strobe high, strobe low; the 2 extra blocks, sent the same way, but with the clock low before select goes low;
+ *   data low, clock low, 100 ms, strobe high.
+ * That leaves the pins as Android leaves them: select high, clock low, data low, strobe high, reset high.
+ *
+ * The pins are set through /dev/mem: GPIO2 at 0xff260000 (bits 1 to 3) and GPIO3 at 0xff270000 (bits 15 and 21), with
+ * the levels at 0x00 and the directions at 0x04. Only those bits are changed. The device tree makes select, clock, data
+ * and reset GPIO pins (lcd_ctl_pins). It also holds GPIO3_B7 high from the start (power-enable). init takes that one
+ * low while it sends the blocks, as Android does, and leaves it high.
+ *
+ * On another board these pins may be wired to anything, so this stops unless the device tree says hy300,txcz.
  */
 #include <fcntl.h>
 #include <stdint.h>
@@ -39,10 +42,10 @@
 #include <time.h>
 #include <unistd.h>
 
-/* Generated from the TXCZ board's vendor kernel (vmlinux-to-elf of boot.img, Linux 4.19.232 txcz),
- * LCD_REG_DEF @ffffff80093e42d8 sha256(27 rows x 84 bytes) = a210b001042629cd8b13c4f5fe6db899a9d762b47e5c5c2a667ba597441b98e0
- * LCD_Cont @ffffff80093e4bb8, LCD_REG_DEF_265 @ffffff80093e4bf0. Rows 0-25 are sent; row 26 (0x29,
- * display on) is in the table but the vendor code never sends it. */
+/* These bytes come from three tables in the TXCZ board's Android kernel: LCD_REG_DEF at ffffff80093e42d8 (27 rows of 84
+ * bytes, sha256 a210b001042629cd8b13c4f5fe6db899a9d762b47e5c5c2a667ba597441b98e0), the row lengths LCD_Cont at
+ * ffffff80093e4bb8, and the extra blocks LCD_REG_DEF_265 at ffffff80093e4bf0. Rows 0 to 25 are sent. Row 26 (0x29,
+ * display on) is in the table, but Android never sends it. */
 #define NROWS 27
 static const unsigned char row_len[NROWS] = {7, 5, 6, 6, 10, 11, 6, 18, 11, 11, 27, 27, 27, 27, 31, 9, 10, 42, 5, 5, 5, 5, 5, 4, 5, 4, 4};
 static const unsigned char rows[NROWS][42] = {
@@ -132,7 +135,7 @@ static void block(const unsigned char *p, int n, int cl_low_first)
 	set(g2, CL, 1);
 }
 
-/* the tables must look like the vendor's: f1 01 N cmd + N parameters (f1 4c 01 .. for grp) */
+/* every block has to look like this: f1 01 N, a command, N values (the extra ones: f1 4c 01, ...) */
 static int tables_ok(void)
 {
 	for (int r = 0; r < NROWS; r++)
@@ -144,7 +147,7 @@ static int tables_ok(void)
 	return rows[25][3] == 0x11 && rows[26][3] == 0x29 && rows[24][3] == 0x36;
 }
 
-static int is_unit3(void)
+static int is_txcz(void)
 {
 	char b[512];
 	int fd = open("/proc/device-tree/compatible", O_RDONLY);
@@ -156,7 +159,7 @@ static int is_unit3(void)
 		return 0;
 	b[n] = 0;
 	for (ssize_t i = 0; i < n; i += strlen(b + i) + 1)
-		if (!strcmp(b + i, "hy300,txcz-unit3"))
+		if (!strcmp(b + i, "hy300,txcz"))
 			return 1;
 	return 0;
 }
@@ -172,7 +175,7 @@ int main(int argc, char **argv)
 {
 	const char *cmd = argc == 2 ? argv[1] : "";
 	if (strcmp(cmd, "show") && strcmp(cmd, "init") && strcmp(cmd, "on")) {
-		fprintf(stderr, "usage: u3lcd show|init|on\n");
+		fprintf(stderr, "usage: txcz-panel show|init|on\n");
 		return 2;
 	}
 	if (!tables_ok()) {
@@ -181,7 +184,7 @@ int main(int argc, char **argv)
 	}
 	if (!strcmp(cmd, "show")) {
 		for (int r = 0; r < NROWS; r++) {
-			printf("block %2d%s:", r, r == 26 ? " (u3lcd on only)" : "");
+			printf("block %2d%s:", r, r == 26 ? " (txcz-panel on only)" : "");
 			for (int i = 0; i < row_len[r]; i++)
 				printf(" %02x", rows[r][i]);
 			printf("\n");
@@ -189,8 +192,8 @@ int main(int argc, char **argv)
 		for (int i = 0; i < 2; i++)
 			printf("extra %d: %02x %02x %02x %02x %02x\n", i, grp[i][0], grp[i][1], grp[i][2], grp[i][3], grp[i][4]);
 	}
-	if (!is_unit3()) {
-		printf("STOP: not unit 3's tree (no hy300,txcz-unit3 in /proc/device-tree/compatible): no pin touched\n");
+	if (!is_txcz()) {
+		printf("STOP: not the TXCZ board (no hy300,txcz in /proc/device-tree/compatible): no pin touched\n");
 		return 3;
 	}
 	int fd = open("/dev/mem", O_RDWR | O_SYNC);
@@ -209,7 +212,7 @@ int main(int argc, char **argv)
 	state("before");
 	if (!strcmp(cmd, "show"))
 		return 0;
-	/* idle levels first, then outputs (as the vendor's direction_output calls leave them) */
+	/* the levels first, then make the pins outputs, so that none of them jumps */
 	if (!strcmp(cmd, "init")) {
 		set(g3, STB, 1);
 		set(g2, CS, 1);
@@ -237,10 +240,10 @@ int main(int argc, char **argv)
 		set(g2, CL, 0);
 		mdelay(100);
 		set(g3, STB, 1);
-		printf("sent: reset, blocks 0-25, extra 0-1 (as the vendor kernel)\n");
+		printf("sent: reset, blocks 0-25, extra 0-1 (as Android does)\n");
 	} else {
 		if ((g2[DDR / 4] & MINE2) != MINE2) {
-			printf("STOP: the serial pins are not outputs: run u3lcd init first\n");
+			printf("STOP: the panel's pins are not outputs yet: run txcz-panel init first\n");
 			return 5;
 		}
 		block(rows[26], row_len[26], 1);

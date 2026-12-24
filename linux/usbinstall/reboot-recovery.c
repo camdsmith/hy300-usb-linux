@@ -1,16 +1,16 @@
 /*
- * reboot-recovery: one restart into the vendor U-Boot's `recovery`, through the boot-mode register
- * only (HY300 TXCZ stick boot). Run by hy300-stickboot.sh inside the stock recovery.
+ * reboot-recovery: restart the projector into its `recovery` partition, once. hy300-stickboot.sh runs this inside
+ * Android's recovery, right after it has written our kernel into that partition.
  *
- * Why not `reboot recovery`: that goes through Android's init, which writes "boot-recovery" into an
- * empty boot message (misc) first. The vendor U-Boot never clears it, so every later power-on starts
- * recovery. This calls the kernel directly. The vendor kernel's reboot-mode node
- * (syscon-reboot-mode, offset 0x200: mode-recovery = 0x5242c303, the same as ours) writes the register;
- * U-Boot boots `recovery` once and writes the normal value back. misc is not touched here.
+ *   reboot-recovery --restart-now      (the flag is there so that nobody starts it by accident)
  *
- *   reboot-recovery --restart-now      (the flag guards against running it by accident)
+ * Why not `reboot recovery`: that goes through Android's init, which first writes "boot-recovery" into an empty boot
+ * message (the `misc` partition). The projector's bootloader (U-Boot) never clears it, so every later start would go to
+ * recovery. This asks the kernel directly instead. Android's kernel then writes 0x5242c303 into the chip's boot-mode
+ * register (its driver syscon-reboot-mode, offset 0x200), U-Boot finds that value, starts `recovery` once and puts the
+ * normal value back. `misc` is not touched.
  *
- * Build: zig cc -target aarch64-linux-musl -static -O2 -s (linux/usbinstall/make-stickboot.sh).
+ * linux/usbinstall/make-stickboot.sh compiles it.
  */
 #include <linux/reboot.h>
 #include <stdio.h>

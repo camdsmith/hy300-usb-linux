@@ -39,7 +39,7 @@ fresh() { sync; echo 3 > /proc/sys/vm/drop_caches; }      # read the storage, no
 AGAIN="pull the stick out and let Android run for ten minutes without it. If the file on the stick is called txupdate-pending.zip, rename it to txupdate.zip on a computer. Then start from the stick and run hy300-install again."
 
 [ "$(id -u)" = 0 ] || die "run it as root"
-grep -q "hy300,txcz-unit3" /proc/device-tree/compatible 2>/dev/null || die "this is not the TXCZ board: nothing done"
+grep -q "hy300,txcz" /proc/device-tree/compatible 2>/dev/null || die "this is not the TXCZ board: nothing done"
 ROOT=$(findmnt -n -o SOURCE /)
 case "$ROOT" in /dev/sd[a-z][0-9]*) ;; *) die "run it from the stick's Linux (the system here is on $ROOT): nothing done";; esac
 grep -q HY300INT /proc/1/root/init 2>/dev/null ||
@@ -61,12 +61,12 @@ SR="$F/hy300-linux/stock-recovery-$SER.img"
 [ -f "$SR" ] && [ -f "$SR.sha256" ] ||
 	die "the stick holds no saved copy of this projector's Android recovery (hy300-linux/stock-recovery-$SER.img). Without it there is no way back to Android: nothing done. To make one, $AGAIN"
 [ "$(sha "$SR")" = "$(cut -d' ' -f1 "$SR.sha256")" ] || die "the saved Android recovery fails its checksum: nothing done"
-[ -f "$F/hy300-linux/u3rec.img" ] || die "the stick has no hy300-linux/u3rec.img"
-IMG=$F/hy300-linux/u3rec.img; want=$(sha "$IMG"); stock=$(cut -d' ' -f1 "$SR.sha256")
+[ -f "$F/hy300-linux/linux-recovery.img" ] || die "the stick has no hy300-linux/linux-recovery.img"
+IMG=$F/hy300-linux/linux-recovery.img; want=$(sha "$IMG"); stock=$(cut -d' ' -f1 "$SR.sha256")
 # the package on the stick was made for one kernel and holds its checksum: is this that one, and whole?
 grep -aqx "IMG_SHA=$want" "$F"/txupdate*.zip 2>/dev/null ||
-	die "hy300-linux/u3rec.img on the stick is damaged, or not the kernel that the package on the stick was made for: nothing done"
-[ "$(blockdev --getsize64 "$REC")" = "$(wc -c < "$IMG")" ] || die "hy300-linux/u3rec.img is not the size of the recovery partition: nothing done"
+	die "hy300-linux/linux-recovery.img on the stick is damaged, or not the kernel that the package on the stick was made for: nothing done"
+[ "$(blockdev --getsize64 "$REC")" = "$(wc -c < "$IMG")" ] || die "hy300-linux/linux-recovery.img is not the size of the recovery partition: nothing done"
 fresh
 now=$(sha "$REC")
 [ "$now" = "$want" ] || [ "$now" = "$stock" ] ||

@@ -10,7 +10,7 @@
 # the device tree is a folder (HY300_TEST_DT), getprop is a stub, the restart is printed ("would-run").
 set -u
 P=/pkg; UB=$P/update-binary
-IMG_SHA=$(sha256sum < $P/stick/hy300-linux/u3rec.img | cut -d' ' -f1)
+IMG_SHA=$(sha256sum < $P/stick/hy300-linux/linux-recovery.img | cut -d' ' -f1)
 STOCK_SHA=$(sha256sum < /stock.img | cut -d' ' -f1)
 [ "$(head -c 8 /stock.img)" = "ANDROID!" ] && [ "$(head -c 8 /old.img)" = "ANDROID!" ] || { echo "stand-in images missing"; exit 1; }
 B=/tmp/base; mkdir -p $B/bin
@@ -45,7 +45,7 @@ setup() {
 	printf '\000\062\132\240' > /tmp/dt/vcc-3v3/regulator-max-microvolt
 	case "$2" in
 	stock) cp /stock.img $C/rec.img;;
-	ours) cp $B/stick/hy300-linux/u3rec.img $C/rec.img;;
+	ours) cp $B/stick/hy300-linux/linux-recovery.img $C/rec.img;;
 	old) cp /old.img $C/rec.img;;
 	junk) head -c 113246208 /dev/urandom > $C/rec.img;;
 	esac
@@ -118,9 +118,9 @@ setup E stock; run T_DEV=rk3326_go
 ok "refused, untouched" '[ $RC = 1 ] && grep -q "not the rk3326_sgo firmware" $C/out.txt && unchanged && ! restarted'
 
 echo "F. Linux image on the stick damaged"
-setup F stock; rm $S/hy300-linux/u3rec.img; cp $B/stick/hy300-linux/u3rec.img $S/hy300-linux/u3rec.img
-printf 'X' | dd of=$S/hy300-linux/u3rec.img bs=1 seek=5000000 conv=notrunc 2>/dev/null; run
-ok "refused, untouched, retired" '[ $RC = 1 ] && grep -q "u3rec.img on the stick is not" $C/out.txt && unchanged && retired'
+setup F stock; rm $S/hy300-linux/linux-recovery.img; cp $B/stick/hy300-linux/linux-recovery.img $S/hy300-linux/linux-recovery.img
+printf 'X' | dd of=$S/hy300-linux/linux-recovery.img bs=1 seek=5000000 conv=notrunc 2>/dev/null; run
+ok "refused, untouched, retired" '[ $RC = 1 ] && grep -q "linux-recovery.img on the stick is not" $C/out.txt && unchanged && retired'
 
 echo "H. restart helper on the stick altered"
 setup H stock; rm $S/hy300-linux/reboot-recovery; printf '#!/bin/sh\nreboot recovery\n' > $S/hy300-linux/reboot-recovery; run

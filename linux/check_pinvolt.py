@@ -1,12 +1,11 @@
 #!/usr/bin/env python3
-"""Pin-voltage check for a built device tree (run by linux/build.sh on every tree).
+"""Check the pin voltages in the finished device tree (run by linux/build.sh).
 
-    check_pinvolt.py TREE.dtb            the tree must give no pin group a voltage
-    check_pinvolt.py TREE.dtb vccio1     it must give exactly that group one, and the supply
-                                         it points at must be a fixed regulator of exactly 1.8 V
+    check_pinvolt.py TREE.dtb vccio1     exit 1 unless the tree gives this group of pins a voltage and no
+                                         other group one, and the supply it names is a fixed one of 1.8 V
 
-A pin group set to 1.8 V on a board that runs it at 3.3 V can damage the processor, so the
-build stops unless every tree says exactly what is expected of it.
+If the tree says 1.8 V for a group of pins that really runs at 3.3 V, that can damage the processor. So the
+build stops unless the tree says exactly what is expected. (Without a group, the tree must give none a voltage.)
 """
 import struct
 import sys

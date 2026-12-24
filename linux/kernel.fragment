@@ -117,12 +117,14 @@ enable DEVTMPFS
 enable DEVTMPFS_MOUNT
 enable SHMEM
 enable TMPFS
-# the startup script reads the watchdog and restart-mode registers, which drivers own
+# /dev/mem, without the strict rule that keeps programs away from registers a driver owns: the startup script
+# and /bin/txcz-panel set pins of the LCD panel, and the GPIO driver owns those registers
 enable DEVMEM
 enable STRICT_DEVMEM
 disable IO_STRICT_DEVMEM
 disable SWAP
-# for finding faults: /proc/config.gz and /sys/kernel/debug
+# for finding faults: /proc/config.gz and /sys/kernel/debug. The lamp needs the second one too: it is only lit
+# after a look at the fan's line in /sys/kernel/debug/gpio
 enable IKCONFIG
 enable IKCONFIG_PROC
 enable DEBUG_FS
@@ -142,14 +144,15 @@ disable RD_LZ4
 disable RD_ZSTD
 
 # --- the kernel's command line: this one, whatever the bootloader passes --------------------------
-# memtest=1 tests the memory at every start and sets a bad area aside. The hy300.* words are for
-# linux/initramfs/init, which explains them.
+# memtest=1 tests the memory at every start and sets a bad area aside. hy300.kexecdtb=1 is for /bin/kexecboot: it
+# says that this kernel can hand a new device tree to the next one (linux/patches/hy300-kexec-dtb.py).
 enable CMDLINE_FORCE
 disable CMDLINE_FROM_BOOTLOADER
 enable MEMTEST
-set-str CMDLINE console=tty0 console=ttyAMA0 console=ttyS2,1500000n8 clk_ignore_unused pd_ignore_unused rdinit=/init loglevel=7 panic=5 cpuidle.off=1 hy300.cap=3600 hy300.nbd=1 hy300.kexecdtb=1 hy300.nobcb=1 memtest=1
+set-str CMDLINE console=tty0 console=ttyAMA0 console=ttyS2,1500000n8 clk_ignore_unused pd_ignore_unused rdinit=/init loglevel=7 panic=5 cpuidle.off=1 hy300.kexecdtb=1 memtest=1
 
 # --- starting another kernel from RAM, to try it without writing it --------------------------------
+# for /bin/kexecboot. It also needs HOTPLUG_CPU above, because the other cores have to be off before the jump
 enable KEXEC_FILE
 
 # --- modules: the Wi-Fi, Bluetooth and HDMI input drivers are built outside the kernel -------------
@@ -186,7 +189,6 @@ disable PWRSEQ_EMMC
 enable SCSI
 enable BLK_DEV_SD
 enable BLK_DEV_LOOP
-enable BLK_DEV_NBD
 enable MSDOS_PARTITION
 enable EFI_PARTITION
 enable PARTITION_ADVANCED
@@ -222,15 +224,11 @@ enable USB_NET_CDC_NCM
 enable USB_NET_AX8817X
 enable USB_NET_AX88179_178A
 enable USB_RTL8152
-# and a device, for a console and a network link to a computer
+# The socket's controller can also be a device, which is never used here. This stays on because what switches the
+# socket to host on this board is the dual-role driver (USB_DWC2_DUAL_ROLE above), and the kernel only offers that
+# one together with USB_GADGET. No device functions are built, so the projector cannot show up as a disk or anything
+# else on a computer.
 enable USB_GADGET
-enable CONFIGFS_FS
-enable USB_LIBCOMPOSITE
-enable USB_CONFIGFS
-enable USB_CONFIGFS_ACM
-enable USB_CONFIGFS_NCM
-# the internal storage must never show up as a disk on a computer
-disable USB_CONFIGFS_MASS_STORAGE
 
 # --- network, Wi-Fi and Bluetooth ------------------------------------------------------------------
 enable NET

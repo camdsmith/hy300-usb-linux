@@ -1,31 +1,20 @@
 #!/bin/sh
-# udhcpc script (USB host mode): configure the USB Ethernet interface from the house router's
-# DHCP answer, the default route and DNS (for the Debian tree too), and remember the address.
-# udhcpc passes: $1 = deconfig|bound|renew|leasefail|nak; $interface $ip $subnet $router $dns
-W=/run/www
+# The startup script runs udhcpc for a USB network adapter, and udhcpc runs this when the router has answered: it sets
+# the address, the way out and the name servers. $1 says what happened, the rest comes in variables.
 case "$1" in
 deconfig)
 	ifconfig "$interface" 0.0.0.0 up;;
 bound|renew)
 	ifconfig "$interface" "$ip" netmask "${subnet:-255.255.255.0}" up
-	if [ -n "$router" ]; then
+	if [ -n "${router:-}" ]; then
 		while route del default 2>/dev/null; do :; done
 		route add default gw "${router%% *}" dev "$interface"
 	fi
-	: > /run/resolv.conf
-	for d in $dns; do echo "nameserver $d" >> /run/resolv.conf; done
-	[ -d /mnt/root/etc ] && cp /run/resolv.conf /mnt/root/etc/resolv.conf
-	echo "$ip" > "$W/lan-ip.txt"
-	# a reset from here on starts the same boot again (the network is the way in now). Not when the
-	# projector's own U-Boot started us (USB stick or SD card): there the register means download
-	# mode, and a reset would leave a dark projector instead of Android. The kernel's command line
-	# is forced, so what U-Boot and the wrapper add is only in the tree's bootargs: look in both,
-	# as init does.
-	{ cat /proc/cmdline; tr '\0' ' ' < /proc/device-tree/chosen/bootargs; } 2>/dev/null |
-		grep -qE "hy300.boot=stock|androidboot.storagemedia=|hy300.dtbwrap=1" ||
-		devmem 0xff010200 32 0x5242C301
-	echo "[udhcpc] $1 $interface $ip router ${router:-none} dns ${dns:-none}" >> "$W/init.log";;
-leasefail|nak)
-	echo "[udhcpc] $1 on $interface" >> "$W/init.log";;
+	# the name servers, for the programs on the desktop
+	if [ -n "${dns:-}" ] && [ -d /mnt/root/etc ]; then
+		for d in $dns; do echo "nameserver $d"; done > /run/resolv.conf
+		cp /run/resolv.conf /mnt/root/etc/resolv.conf
+	fi;;
 esac
+echo "[udhcpc] $1 $interface ${ip:-}" >> /run/init.log
 exit 0

@@ -1,33 +1,39 @@
 #!/system/bin/sh
-# HY300 (RK3326, TXCZ board, Android 12 "rk3326_sgo"): boot Linux from the USB stick, Android kept.
-# Run by the projector's stock recovery as META-INF/com/google/android/update-binary of the signed
-# txupdate.zip on the stick's FAT partition (the TXCZ firmware's txcz_ota installs it without a prompt whenever
-# Android mounts the stick). As root:
-#   1. find the stick (USB socket to host, mount its FAT partition)
-#   2. the board this image is built for only: device rk3326_sgo, device-tree model "Rockchip rk3326 ai
-#      voice assistant evb v11 board" with the TXCZ fan line /leds/Fan_h (other HY300 boards: refuse)
-#      and its own tree running the Wi-Fi pins at 1.8 V, as our Linux will set them (otherwise: refuse)
-#   3. `recovery` must hold this projector's own Android recovery (an Android boot image with a ramdisk)
-#      or ours (@IMG_SHA_SHORT@); an older Linux image or anything else: refuse
-#   4. Android's: save it to the stick first (hy300-linux/stock-recovery-SERIAL.img, read twice, its sha256
-#      kept next to it)
-#   5. make the next start Android: clear the boot message (misc+0, 32 bytes; AOSP recovery wrote
-#      "boot-recovery" there when it started) and read it back, then disarm: txupdate.zip ->
-#      txupdate-pending.zip. From here a power cut or a failed start ends in Android with nothing to run, and
-#      Android puts its own recovery back
-#   6. write ours (hy300-linux/u3rec.img, sha256-checked) and read it back; on a mismatch write the saved
-#      copy back and stop
-#   7. restart once into recovery through the boot-mode register (hy300-linux/reboot-recovery: the
-#      kernel's RESTART2 "recovery", not `reboot recovery`, whose AOSP init writes misc again)
-# Then U-Boot starts our kernel from `recovery` with our device tree, and our init mounts the stick's
-# ext4 partition (label HY300LINUX). The first thing it does with the stick is to write the saved copy of
-# Android's recovery back (linux/initramfs/hy300-give-back). Once its desktop has run 60 s it renames the package to
-# txupdate.zip again (/usr/local/sbin/hy300-stickboot-rearm).
-# If it does not get that far, Android puts its own recovery back some minutes after its next start
-# (/vendor/bin/install-recovery.sh). Never touched: boot, super, vbmeta, dtbo,
-# uboot, trust, the ID block, the GPT, userdata. On any refusal txupdate.zip is renamed
-# txupdate-stopped-*.zip and hy300-linux/stickboot-last.log says why.
-# argv: 1 = recovery API version, 2 = status fd, 3 = package path.
+# Starts Linux from this USB stick on an HY300 projector with the TXCZ board (Rockchip RK3326S, Android 12, device name
+# rk3326_sgo), and leaves its Android as it is.
+#
+# This is the program inside the signed txupdate.zip on the stick's small partition. Whenever Android mounts a stick
+# with that file, its own updater (txcz_ota) hands the package to Android's recovery without asking, and the recovery
+# runs this as root (in the zip it is META-INF/com/google/android/update-binary). What it does, in this order:
+#   1. Find the stick: switch the USB socket to host mode and mount the small partition.
+#   2. Check the board: the device name rk3326_sgo, the board name "Rockchip rk3326 ai voice assistant evb v11 board",
+#      the TXCZ board's fan line (/leds/Fan_h), and that the projector's own settings run the Wi-Fi pins at 1.8 V, as
+#      our Linux will. Other boards are sold as HY300 too: if any of this is different, stop.
+#   3. Look at what is in `recovery`. That has to be this projector's own Android recovery (an Android boot image with
+#      a ramdisk) or our Linux image (its sha256 starts with @IMG_SHA_SHORT@). An older Linux image or anything else:
+#      stop.
+#   4. Save Android's recovery on the stick, as hy300-linux/stock-recovery-SERIAL.img. It is read twice, and its
+#      sha256 is kept next to it.
+#   5. Make sure that the next start is Android. The recovery wrote "boot-recovery" into the boot message (the first
+#      32 bytes of `misc`) when it started: clear that and read it back. Then switch the package off by renaming it to
+#      txupdate-pending.zip. If the power goes from here on, or the start fails, Android starts with nothing to run,
+#      and puts its own recovery back.
+#   6. Write our image (hy300-linux/linux-recovery.img, checked by sha256) into `recovery` and read it back. If it does
+#      not match, write the saved copy back and stop.
+#   7. Restart into `recovery`, once, through the chip's boot-mode register (hy300-linux/reboot-recovery). Android's own
+#      `reboot recovery` would write the boot message again.
+#
+# The projector's bootloader then starts our kernel from `recovery`, with our device tree, and the startup script mounts
+# the stick's Linux partition (HY300LINUX). The first thing it does with the stick is to write Android's recovery back
+# from the saved copy (linux/initramfs/hy300-give-back). Once the desktop has run for 60 seconds, the package gets its
+# name txupdate.zip back (/usr/local/sbin/hy300-stickboot-rearm). If Linux does not get that far, Android puts its
+# recovery back by itself, some minutes after its next start (/vendor/bin/install-recovery.sh).
+#
+# Never touched: boot, super, vbmeta, dtbo, uboot, trust, the ID block, the partition table and userdata. Whenever this
+# stops, it renames txupdate.zip to txupdate-stopped-*.zip, and hy300-linux/stickboot-last.log says why.
+#
+# The recovery gives three arguments: 1 = its interface version, 2 = the file descriptor that takes messages for the
+# screen, 3 = the package's path. The variables that start with HY300_ are for the desk test (test-stickboot.sh) only.
 IMG_SHA=@IMG_SHA@
 IMG_SIZE=@IMG_SIZE@
 HELPER_SHA=@HELPER_SHA@
@@ -53,11 +59,11 @@ rec_sha() { dd if="$REC" bs=1048576 2>/dev/null | sha; }
 
 say "HY300: boot Linux from this stick"
 
-# --- 1. the stick (first: a refusal anywhere after this renames txupdate.zip on it)
+# --- the stick. It comes first, because from here on every stop renames txupdate.zip on it
 probe() { ( echo probe > "$1/.hy300-w" ) 2>/dev/null && rm -f "$1/.hy300-w"; }
 find_stick() {
 	for m in /mnt/usb_storage /mnt/media_rw/*; do
-		[ -f "$m/hy300-linux/u3rec.img" ] || continue
+		[ -f "$m/hy300-linux/linux-recovery.img" ] || continue
 		probe "$m" || mount -o remount,rw "$m" 2>/dev/null
 		probe "$m" && { echo "$m"; return 0; }
 	done
@@ -72,18 +78,18 @@ find_stick() {
 		for dev in ${HY300_TEST_USB:-/dev/block/sd[a-z][0-9]* /dev/block/sd[a-z]}; do
 			[ -e "$dev" ] || continue
 			mount -t vfat -o rw "$dev" /tmp/hy300stick 2>/dev/null || continue
-			[ -f /tmp/hy300stick/hy300-linux/u3rec.img ] && probe /tmp/hy300stick && { echo /tmp/hy300stick; return 0; }
+			[ -f /tmp/hy300stick/hy300-linux/linux-recovery.img ] && probe /tmp/hy300stick && { echo /tmp/hy300stick; return 0; }
 			umount /tmp/hy300stick 2>/dev/null
 		done
 		sleep 2
 	done
 	return 1
 }
-MNT=$(find_stick) || { MNT=""; die "no USB stick with hy300-linux/u3rec.img found"; }
+MNT=$(find_stick) || { MNT=""; die "no USB stick with hy300-linux/linux-recovery.img found"; }
 DIR="$MNT/hy300-linux"
 say "stick at $MNT"
 
-# --- 2. the board this image is built for (after the stick, so a refusal can retire the package)
+# --- the board: only the one that this image is built for
 DEV=$(getprop ro.product.device); SER=$(getprop ro.serialno | tr -cd 'A-Za-z0-9'); [ -n "$SER" ] || SER=unknown
 MODEL=$(tr -d '\000' < "$DT/model" 2>/dev/null)
 say "device $DEV, board '$MODEL', serial $SER"
@@ -109,7 +115,7 @@ done
 [ "$VCCIO1" = 1.8 ] || die "$NOT18"
 say "Wi-Fi pins: 1.8 V in this projector's own settings"
 
-# --- 3. partitions and files, all checked before anything is written
+# --- partitions and files, all checked before anything is written
 BN=""
 for d in ${HY300_TEST_BN:-/dev/block/by-name /dev/block/platform/*/by-name}; do [ -e "$d/recovery" ] && [ -e "$d/misc" ] && { BN=$d; break; }; done
 [ -n "$BN" ] || die "no by-name links for recovery and misc"
@@ -119,17 +125,16 @@ if [ -n "$HY300_TEST" ]; then RSIZE=$(wc -c < "$REC"); else
 	RSIZE=$(blockdev --getsize64 "$REC")
 fi
 [ "$RSIZE" = "$IMG_SIZE" ] || die "recovery is $RSIZE bytes, expected $IMG_SIZE"
-IMG="$DIR/u3rec.img"; STOCK="$DIR/stock-recovery-$SER.img"; HELPER="$DIR/reboot-recovery"
-[ "$(wc -c < "$IMG")" = "$IMG_SIZE" ] && [ "$(sha < "$IMG")" = "$IMG_SHA" ] || die "u3rec.img on the stick is not the one this package was built for"
+IMG="$DIR/linux-recovery.img"; STOCK="$DIR/stock-recovery-$SER.img"; HELPER="$DIR/reboot-recovery"
+[ "$(wc -c < "$IMG")" = "$IMG_SIZE" ] && [ "$(sha < "$IMG")" = "$IMG_SHA" ] || die "linux-recovery.img on the stick is not the one this package was built for"
 cp "$HELPER" /tmp/hy300-reboot-recovery 2>/dev/null && chmod 755 /tmp/hy300-reboot-recovery
 [ "$(sha < /tmp/hy300-reboot-recovery)" = "$HELPER_SHA" ] || die "reboot-recovery on the stick is not the one this package was built for"
 say "stick files checked (Linux image, restart helper)"
 
-# --- 4. make the next start Android, whatever happens from here on. AOSP recovery wrote
-# "boot-recovery" into misc when it started; if the power went during the write below with that still
-# there, every later start would go to a half-written recovery. So first clear the message and read it
-# back, then disarm the package (Linux renames it back once its desktop is up). Android then starts
-# with nothing to run and rebuilds its own recovery.
+# --- make the next start Android, whatever happens from here on. The recovery wrote "boot-recovery" into misc when it
+# started. If the power went during the write below with that still there, every later start would go to a half-written
+# recovery. So first clear the message and read it back, then switch the package off (Linux switches it on again once
+# its desktop is up). Android then starts with nothing to run, and puts its own recovery back.
 make_safe() {
 	dd if=/dev/zero of="$MISC" bs=32 count=1 conv=notrunc,fsync 2>/dev/null; sync; echo 3 > /proc/sys/vm/drop_caches 2>/dev/null
 	# sha256 of 32 zero bytes
@@ -141,8 +146,8 @@ make_safe() {
 	say "package disarmed until Linux is up (txupdate-pending.zip)"
 }
 
-# --- 5. recovery: Android's -> ours (checked); ours -> as it is; anything else -> refuse
-write_checked() {   # $1 = image of exactly RSIZE bytes; read back after
+# --- recovery: Android's own is saved and then replaced by ours; ours stays as it is; anything else: stop
+write_checked() {   # FILE, exactly as big as the partition: write it, then read it back
 	[ -n "$HY300_KILL_WRITE" ] && { dd if="$1" of="$REC" bs=1048576 count=6 conv=notrunc 2>/dev/null; kill -9 $$; }   # desk test: the power goes
 	dd if="$1" of="$REC" bs=1048576 conv=notrunc,fsync 2>/dev/null
 	[ -n "$HY300_FAIL_WRITE" ] && [ ! -e /tmp/hy300-failed ] && { printf X | dd of="$REC" bs=1 seek=4096 conv=notrunc 2>/dev/null; [ "$HY300_FAIL_WRITE" = once ] && : > /tmp/hy300-failed; }
@@ -155,8 +160,8 @@ if [ "$NOW" = "$IMG_SHA" ]; then
 	make_safe
 else
 	[ "$(dd if="$REC" bs=8 count=1 2>/dev/null)" = "ANDROID!" ] || die "recovery is not an Android boot image: refusing to touch it"
-	# our images carry no ramdisk (bytes 16-19 = 0, sha256 of four zero bytes): an older Linux from this
-	# project, not Android's own recovery, so it must not be saved as "Android's recovery"
+	# Our images have no ramdisk: bytes 16 to 19 are zero (this is the sha256 of four zero bytes). So that is an older
+	# Linux from this project and not Android's own recovery, and it must not be saved as if it were.
 	[ "$(dd if="$REC" bs=1 skip=16 count=4 2>/dev/null | sha)" != df3f619804a92fdb4057192dc43dd748ea778adc52bc498ce80524c014b81119 ] ||
 		die "recovery holds a Linux image from another version: start Android once without the stick (it restores its own recovery), then try again"
 	if [ -s "$STOCK" ] && [ "$(sha < "$STOCK")" = "$NOW" ]; then
@@ -181,7 +186,7 @@ else
 	fi
 fi
 
-# --- 6. one restart into recovery = our Linux
+# --- one restart into recovery, which is our Linux now
 say "restarting into Linux (once). Stick out at the next power-on = Android."
 keep_log; unmount_stick
 ${HY300_TEST:+echo would-run} /tmp/hy300-reboot-recovery --restart-now

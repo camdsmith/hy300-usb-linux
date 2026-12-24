@@ -1,13 +1,13 @@
 #!/bin/sh
 # Back to Android.
 #
-# Started from the stick, with nothing installed: there is nothing to undo. Android puts its own
-# recovery back by itself, and the boot message is cleared on the way into Linux. The way back is
-# to pull the stick out: the projector restarts into Android.
+# Started from the stick, with nothing installed: there is nothing to undo. Linux has cleared the boot message and put
+# Android's own recovery back while it started. The way back is to pull the stick out: the projector restarts into
+# Android.
 #
-# Installed to the internal storage (hy300-install): this puts Android's own recovery back from
-# the saved copy and tells it to reset Android to factory settings at the next start. The
-# installed Linux, and everything saved in it, is erased by that reset.
+# Installed on the projector's own storage (hy300-install): this puts Android's own recovery back from the saved copy
+# and tells it to reset Android to factory settings at the next start. The installed Linux, and everything saved in it,
+# is erased by that reset.
 #
 #   hy300-android          asks before it changes anything
 #   hy300-android --yes    does not ask (for scripts)
@@ -53,7 +53,7 @@ SER=$(tr -cd 'A-Za-z0-9' < /proc/device-tree/serial-number 2>/dev/null)      # a
 [ -n "$SER" ] || die "this projector's serial number cannot be read, so its saved Android recovery cannot be told apart: nothing done"
 N=stock-recovery-$SER.img
 SR=""
-for f in "/var/lib/hy300/$N" "/mnt/stick/hy300-linux/$N" "/run/hy300-stickfat/hy300-linux/$N"; do
+for f in "/var/lib/hy300/$N" "/run/hy300-stickfat/hy300-linux/$N"; do
 	[ -f "$f" ] && [ -f "$f.sha256" ] && { SR=$f; break; }
 done
 if [ -z "$SR" ]; then

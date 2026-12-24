@@ -1,11 +1,11 @@
 #!/bin/sh
-# Join a Wi-Fi network with the built-in Seekwave SWT6621S (run it in the projector's own
-# terminal: the password is typed here and stays on the projector, in
-# /etc/wpa_supplicant/wpa_supplicant-wlan0.conf, readable by root only).
-#   hy300-wifi            ask for the network name and password, save, connect
-#   hy300-wifi set-stdin SSID_BASE64 < password   (from another computer, password on stdin)
-#   hy300-wifi up         connect with the saved settings (also run at boot)
-#   hy300-wifi status     address and link
+# Join a Wi-Fi network with the built-in Wi-Fi (a Seekwave SWT6621S). Run it in a terminal on the projector.
+#   hy300-wifi            ask for the network's name and password, save, connect
+#   hy300-wifi up         connect with the saved settings (hy300-desktop-start does this at every start)
+#   hy300-wifi status     the connection, and this projector's address
+#   hy300-wifi set-stdin SSID_BASE64 < password   for scripts: the network's name in base64, the password on stdin
+# It saves a key made from the password, not the password itself, in /etc/wpa_supplicant/wpa_supplicant-wlan0.conf.
+# Only root can read that file.
 set -u
 CONF=/etc/wpa_supplicant/wpa_supplicant-wlan0.conf
 address() { ip -4 -br addr show wlan0 2>/dev/null | awk '{ sub("/.*", "", $3); print $3 }'; }
@@ -37,7 +37,6 @@ set)
 	if [ -n "$a" ]; then echo "Connected. This projector's address on your network is $a"
 	else echo "Not connected. Check the network's name and the password, then run hy300-wifi again."; exit 1; fi;;
 set-stdin)
-	# hy300-wifi set-stdin SSID_BASE64 < password   (password on stdin: never on a command line)
 	ssid=$(printf '%s' "${2:?ssid (base64)}" | base64 -d) || exit 1
 	IFS= read -r pass || [ -n "${pass:-}" ] || exit 1
 	umask 077

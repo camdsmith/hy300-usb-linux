@@ -1,1 +1,1 @@
-start the desktop at boot (read by the initramfs init)
+the startup script (linux/initramfs/init) starts the desktop if this file is here

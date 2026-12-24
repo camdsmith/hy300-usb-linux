@@ -1,14 +1,13 @@
 #!/bin/sh
-# Xfce on the projector's panel. X11, started as root from our
-# chroot (no logind); remote control by VNC to this very screen (macOS Screen Sharing), with a
-# password in /etc/hy300/vnc/passwd. Weston (hy300-weston) stays installed as the fallback.
+# Xfce on the projector's own screen: X11 and the desktop, started directly as root, with no login screen. Once a
+# password is set (hy300-vnc-password), another computer can see and control the same screen over VNC. If this keeps
+# failing, hy300-desktop-start changes to Weston (hy300-weston).
 export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 export HOME=/root XDG_RUNTIME_DIR=/run/user/0
 L=/var/log/hy300
-# Two DRM devices: panfrost (render only) and the Rockchip display (the panel). Point X at the
-# one with the LVDS connector.
-# X starts seconds into the boot. Wait (up to 30 s) for the display device with the
-# LVDS connector and its /dev node instead of starting X on a guess and burning a restart.
+# Linux has two display devices here: the graphics chip (panfrost), which only draws, and the display controller, which
+# has the projector's screen on its LVDS connector. X needs the second one. This runs a few seconds after the start, when
+# it may not be there yet, so wait up to 30 seconds for it: a wrong guess would cost a failed start of the desktop.
 CARD=""
 n=0
 while [ "$n" -lt 30 ]; do

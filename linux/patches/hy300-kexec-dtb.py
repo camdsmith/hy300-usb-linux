@@ -1,16 +1,18 @@
 #!/usr/bin/env python3
-"""kexec_file_load: a device tree passed in the initrd slot replaces the boot device tree.
+"""Lets kexecboot hand a new device tree to the kernel it starts (run by linux/build.sh).
 
     python3 -I hy300-kexec-dtb.py /path/to/linux-6.18.x       exit 0 = patched (or already)
 
-This is for trying a new kernel and device tree from RAM, with nothing written to the projector.
-arm64's kexec_file_load always hands the next kernel a copy of the running kernel's device tree, so on
-its own it cannot try a changed one. With this patch, an initrd file that is a valid FDT (magic d00dfeed, header
-checks, size within the file) becomes the base tree instead, and no initrd is passed on (the
-kernels here carry their initramfs built in). Any other initrd behaves exactly as before.
-/bin/kexecboot only passes a tree when the running kernel's command line says hy300.kexecdtb=1
-(linux/kernel.fragment), i.e. when this patch is in it.
-Every edit must find its anchor exactly once, or the build stops.
+kexecboot (linux/initramfs/kexecboot.c) tries a new kernel from memory, with nothing written to the projector. On
+arm64 the next kernel always gets a copy of the device tree that is in use now, so a changed tree could not be tried
+that way. With this patch, a file passed in the place of the initrd becomes the new tree if it is one (magic d00dfeed,
+a sound header, and not longer than the file). No initrd goes to the next kernel then. Ours do not need one, because
+their startup system is built in. A real initrd is passed on as before.
+
+kexecboot only passes a tree if the running kernel has hy300.kexecdtb=1 in its command line (linux/kernel.fragment).
+That word is there to say that this patch is in the kernel.
+
+Every edit must find its place in the source exactly once, or the build stops.
 """
 import os
 import sys
@@ -41,7 +43,7 @@ def main(root):
 	int ret, chosen_node, len;
 	const void *prop;
 	size_t fdt_size;
-	/* %s replaces the boot device tree (desk kernels: built-in initramfs) */
+	/* %s replaces the one in use (our kernels need no initrd) */
 	const void *base_fdt = initial_boot_params;
 
 	if (image->initrd_buf && image->initrd_buf_len >= sizeof(struct fdt_header) &&

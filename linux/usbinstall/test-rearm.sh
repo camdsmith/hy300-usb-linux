@@ -32,7 +32,7 @@ clear_misc() { head -c 4096 /dev/zero > $T/misc; }; clear_misc
 stick() {
 	local l; rm -f "$1"; dd if=/dev/zero of="$1" bs=1M count=8 2>/dev/null; mkfs.vfat "$1" >/dev/null
 	l=$(losetup -f --show "$1"); mount -t vfat "$l" $T/mnt
-	mkdir $T/mnt/hy300-linux; cp $T/linux.img $T/mnt/hy300-linux/u3rec.img; echo zip > "$T/mnt/$2"
+	mkdir $T/mnt/hy300-linux; cp $T/linux.img $T/mnt/hy300-linux/linux-recovery.img; echo zip > "$T/mnt/$2"
 	cp $T/stock.img $T/mnt/hy300-linux/$N; (cd $T/mnt/hy300-linux && sha256sum $N > $N.sha256)
 	umount $T/mnt
 	if [ "${3:-}" = ro ]; then losetup -d "$l"; l=$(losetup -r -f --show "$1"); fi

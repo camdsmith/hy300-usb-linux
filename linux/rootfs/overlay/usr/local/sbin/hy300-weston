@@ -1,31 +1,14 @@
 #!/bin/sh
-# Weston on the projector's panel and as an RDP server (reached through the
-# host computer's forwarder). The RDP output mirrors the panel (weston.ini: [output] rdp-0
-# mirror-of=LVDS-1). RDP listens only on the USB link address. TLS key and certificate in
-# /etc/hy300/rdp/ (made on another computer, not in the repo); without them only the panel runs.
-# Renderer: the GPU (gl, Mali-G31 via panfrost, v8 tree) first; if Weston will not start with
-# it (it exits within 15 s), the CPU renderer (pixman), as before.
+# Weston, a simpler desktop than Xfce. hy300-desktop-start only runs it when Xfce has failed three times in a row.
+# It first tries to draw with the graphics chip (gl). If Weston stops again within 15 seconds, it tries once more and
+# lets the processor do the drawing (pixman). Its settings are in /root/.config/weston.ini.
 export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 export HOME=/root XDG_RUNTIME_DIR=/run/user/0
 L=/var/log/hy300
-B="--backend=drm"
-R=""
-# RDP has no login. It listens on every address: the USB link (10.55.0.2), the
-# Wi-Fi (hy300.local) and USB Ethernet. To restrict it again, set HY300_RDP_ADDRESS.
-if [ -r /etc/hy300/rdp/tls.key ] && [ -r /etc/hy300/rdp/tls.crt ]; then
-	B="--backends=drm,rdp"
-	R="--port=3389${HY300_RDP_ADDRESS:+ --address=$HY300_RDP_ADDRESS}"
-fi
-# TXCZ board: no mirror flip (its panel controller orients the picture), so
-# Weston gets a copy of weston.ini with the panel's transform=flipped turned into normal.
-C=""
-if tr '\0' '\n' < /proc/device-tree/compatible 2>/dev/null | grep -qx "hy300,txcz-unit3"; then
-	sed 's/^transform=flipped$/transform=normal/' "$HOME/.config/weston.ini" > /run/hy300-weston.ini && C="--config=/run/hy300-weston.ini"
-fi
-for renderer in ${HY300_RENDERER:-gl pixman}; do
+for renderer in gl pixman; do
 	t0=$(date +%s)
-	echo "$(date) weston $B renderer $renderer" >> "$L/start.log"
-	seatd-launch -- weston $B $C --renderer="$renderer" $R --log="$L/weston.log" >> "$L/start.log" 2>&1
+	echo "$(date) weston, renderer $renderer" >> "$L/start.log"
+	seatd-launch -- weston --backend=drm --renderer="$renderer" --log="$L/weston.log" >> "$L/start.log" 2>&1
 	[ $(( $(date +%s) - t0 )) -lt 15 ] || exit 0      # ran a while, then stopped: do not retry
 	echo "$(date) weston with $renderer stopped within 15 s" >> "$L/start.log"
 done

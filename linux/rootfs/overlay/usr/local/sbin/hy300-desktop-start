@@ -1,8 +1,9 @@
 #!/bin/sh
-# Started by the initramfs init (linux/initramfs/init) inside this Debian tree via chroot.
-# Our init stays PID 1 (USB console, watchdog, session cap, temperature limit, fan), so this
-# only starts what the desktop needs: udev (device nodes and input), sshd (for the host computer
-# over the USB link), then Weston on the panel through seatd. Logs go to /var/log/hy300/.
+# Starts what the desktop needs, and then the desktop. The startup script (linux/initramfs/init) runs this with chroot
+# as soon as it has mounted this Debian system. It stays process 1 itself and goes on looking after the projector (the
+# hardware watchdog, the heat limit, the stick being pulled out), so no systemd runs here, and this script starts the
+# few services by hand: udev for keyboards, mice and other devices, ssh if the image was built with a key, the message
+# bus, Wi-Fi, Bluetooth and the clock. Logs go to /var/log/hy300/.
 export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 export HOME=/root
 L=/var/log/hy300
@@ -11,9 +12,9 @@ chmod 700 /run/user/0
 echo "$(date) hy300-desktop-start" >> "$L/start.log"
 # The machine's own ID, made once: every stick is written from the same image, which has none.
 [ -s /etc/machine-id ] || dbus-uuidgen > /etc/machine-id 2>> "$L/start.log"
-# A kernel started from RAM for a trial (kexecboot in the initramfs, with a new Image or device
-# tree) leaves /etc/hy300/kernel-trial first. If no network is up four minutes into that trial,
-# restart: the bootloader then starts the kernel in recovery again. The marker is used once.
+# A new kernel can be tried from memory, with nothing written to the projector (linux/initramfs/kexecboot.c). Make the
+# file /etc/hy300/kernel-trial before you start it: if the new kernel has no network after four minutes, this restarts
+# the projector, and the usual kernel is back. The file counts for one start only.
 if [ -f /etc/hy300/kernel-trial ]; then
 	rm -f /etc/hy300/kernel-trial; sync
 	( sleep 240
@@ -23,7 +24,7 @@ if [ -f /etc/hy300/kernel-trial ]; then
 fi
 # udevadm refuses to work when it sees a chroot ("Running in chroot, ignoring request"), and then
 # nothing that was plugged in before this point (a keyboard, the remote's receiver) reaches the
-# desktop. This tree is the whole system, so tell it to go ahead.
+# desktop. Here the chroot is the whole system, so tell it to go ahead.
 export SYSTEMD_IGNORE_CHROOT=1
 /usr/lib/systemd/systemd-udevd --daemon >> "$L/udev.log" 2>&1
 # The remote: give its receiver a key table before udev looks at it (a receiver with no keys is
@@ -42,9 +43,9 @@ if [ -x /usr/bin/dbus-daemon ] && [ -f /usr/share/dbus-1/system.conf ]; then
 	mkdir -p /run/dbus
 	dbus-daemon --system --fork >> "$L/dbus.log" 2>&1
 fi
-# Built-in Wi-Fi/BT (Seekwave SWT6621S, modules from linux/wifi/build-swt6621s.sh): load it about
-# 20 s after boot (loading earlier can wedge the chip's firmware download, per the driver's
-# notes). The kernel's firmware loader runs in our init's root, so point it into this tree.
+# Built-in Wi-Fi and Bluetooth (a Seekwave SWT6621S; linux/wifi/build-swt6621s.sh builds its driver). Wait 20 seconds
+# before loading it: the driver's notes say that the chip can hang while it takes its firmware if that comes too early.
+# The kernel looks for firmware files as the startup script sees them, and there this Debian system is /mnt/root.
 ( sleep 20
   echo -n /mnt/root/lib/firmware > /sys/module/firmware_class/parameters/path 2>/dev/null
   modprobe skw_sdio_lite && sleep 3 && modprobe swt6621s_wifi && sleep 3 && modprobe skwbt
@@ -53,31 +54,26 @@ fi
   [ -x /usr/libexec/bluetooth/bluetoothd ] && [ -S /run/dbus/system_bus_socket ] &&
 	{ /usr/libexec/bluetooth/bluetoothd >> "$L/bluetooth.log" 2>&1 & }
 ) >> "$L/wifi.log" 2>&1 &
-# On a house network (USB host mode): the name hy300.local by mDNS, and the clock from NTP
-# (no battery-backed clock on this board).
+# The name hy300.local on your network (mDNS)
 if [ -x /usr/sbin/avahi-daemon ]; then
 	mkdir -p /run/avahi-daemon
 	avahi-daemon -D --no-drop-root >> "$L/avahi.log" 2>&1
 fi
-# The clock waits for a network however long that takes: Wi-Fi may be set up by hand much later.
+# The board has no battery for a clock, so the time comes from the internet (NTP). This waits for a network however long
+# that takes: Wi-Fi may be set up by hand much later.
 ( until ip route | grep -q "^default"; do sleep 5; done
   until ntpdate -b pool.ntp.org >> "$L/ntp.log" 2>&1; do sleep 30; done ) &
-# software rendering (pixman) until the GPU (Mali-G31, panfrost) is described; RDP too if
-# the TLS files are there (hy300-weston)
-# Which desktop: /etc/hy300/desktop-session = "xfce" (the default) or "weston".
-# Restarted if it exits (an appliance must not be left on a dead screen). Three quick
-# failures in a row (under 60 s each) and Xfce gives way to Weston; five and it stops trying.
+# The desktop is Xfce. When it ends, the loop at the end of this script starts it again, so that nobody is left with a
+# blank picture. After three quick failures in a row (under 60 seconds each) Weston, a simpler desktop, takes over, and
+# after five the loop gives up.
 session() {
-	case "$(cat /etc/hy300/desktop-session 2>/dev/null)" in
-	weston) /usr/local/sbin/hy300-weston;;
-	*) if [ -x /usr/bin/startxfce4 ] && [ "$quick" -lt 3 ]; then /usr/local/sbin/hy300-xfce
-	   else /usr/local/sbin/hy300-weston; fi;;
-	esac
+	if [ -x /usr/bin/startxfce4 ] && [ "$quick" -lt 3 ]; then /usr/local/sbin/hy300-xfce
+	else /usr/local/sbin/hy300-weston; fi
 }
-# The lamp. The device tree keeps it off at boot (gpio-backlight GPIO0_A4, no default-on), so
-# without this the desktop runs on a dark wall. Lit once a desktop has been up 5 s, only with the fan
-# line driven on and the SoC under 70 C; off above 75 C, on again below 65 C. Our init's hard limit
-# (80 C: park in MaskROM, which drops every line) is unchanged. /etc/hy300/lamp = "off" keeps it off.
+# The lamp. The device tree keeps it off at the start (gpio-backlight on GPIO3_B3), and without it the wall stays dark
+# however well the desktop runs. It goes on once a desktop has been up for 5 seconds, but only if the pin that runs the
+# fan is on and the chip is below 70 C. It goes off above 75 C, and on again below 65 C. (At 80 C the startup script
+# stops the projector.) The word "off" in the file /etc/hy300/lamp keeps the lamp off.
 lamp() {
 	B=/sys/class/backlight/lamp/bl_power; TZ=/sys/class/thermal/thermal_zone0/temp
 	[ -e "$B" ] || { echo "$(date) lamp: no lamp device in this tree"; return; }
@@ -90,7 +86,7 @@ lamp() {
 	if ! grep -E '\|fan +\) out hi' /sys/kernel/debug/gpio >/dev/null; then
 		echo 4 > "$B"; echo "$(date) lamp: fan line not driven on ($(grep '|fan' /sys/kernel/debug/gpio)): lamp stays off"; return
 	fi
-	on=0; [ "$(cat "$B")" = 0 ] && on=1; lim=70000        # first light below 70 C; after a heat cut-out, only below 65 C
+	on=0; [ "$(cat "$B")" = 0 ] && on=1; lim=70000        # the first time below 70 C; after it went off for heat, only below 65 C
 	while true; do
 		t=$(cat "$TZ" 2>/dev/null); case "$t" in ''|*[!0-9]*) t=99999;; esac
 		if [ "$on" = 0 ]; then

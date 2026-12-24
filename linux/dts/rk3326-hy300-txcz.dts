@@ -1,47 +1,39 @@
 // SPDX-License-Identifier: (GPL-2.0+ OR MIT)
 /*
- * HY300 projector, TXCZ board (RK3326; stock U-Boot "2017.09-g368d94f #txcz",
- * Aug 2025). Written from the board's own vendor tree (read at runtime from
- * its stock recovery) and its U-Boot binary.
- * Works on hardware: desktop, panel, lamp, fan, USB host, Wi-Fi, Bluetooth.
+ * Device tree for the HY300 projector with the TXCZ board. TXCZ is what the maker calls the board: its bootloader says
+ * "U-Boot 2017.09-g368d94f #txcz". The processor is an RK3326S, which Rockchip also calls PX30S.
  *
- * Boot route (static analysis of the vendor U-Boot): the stock
- * U-Boot boots an Android boot image (header v0) from `recovery`; this DTB sits raw in its
- * `second` section. It becomes U-Boot's own live device tree (CONFIG_USING_KERNEL_DTB)
- * before the kernel is read from the eMMC, and then goes to Linux after U-Boot rewrites
- * /memory, /chosen, /serial-number and the MAC. So:
- *   - the eMMC, CRU/PMUCRU, GRF/PMUGRF, pinctrl and GPIO nodes are px30.dtsi's, with the
- *     compatibles the vendor U-Boot matches; none is deleted;
- *   - no reserved-memory: U-Boot puts the kernel at 0x00280000, this tree at 0x08300000 and
- *     the ramdisk at 0x0a200000, and checks reserved-memory against its own regions;
- *   - mmc aliases are the vendor tree's own (U-Boot sees the alias table it already uses);
- *   - nothing here is a driver the vendor U-Boot has (no pwm-backlight, no regulator, no
- *     PMIC, no "simple-panel", no display route), so U-Boot drives no pin from this tree.
+ * The pins and numbers come from the projector itself: from the device tree its Android uses ("Android's tree" below),
+ * from its bootloader and, for the panel, from Android's kernel.
  *
- * Do no harm: no PMIC, no cpufreq/OPP, no cpuidle; the clock controllers
- * keep what the bootloader set (assigned-clocks removed). The CPU supply (vdd_arm, a PWM
- * regulator on PWM0 = GPIO0_B7) and PWM0 are never touched. One regulator and one io-domains
- * entry are here, both copied from the vendor tree and neither switching anything: the fixed
- * 1.8 V rail and "VCCIO1 runs at 1.8 V" (see &io_domains). Every other pin group keeps the
- * voltage setting the bootloader left.
+ * The bootloader works with this tree too, before Linux does. It starts an Android boot image (header v0) from the
+ * `recovery` partition, and this tree sits in the `second` part of that image. The bootloader makes it its own device
+ * tree before it has even read the kernel from the internal storage (CONFIG_USING_KERNEL_DTB). Then it fills in
+ * /memory, /chosen, /serial-number and the MAC address, and hands it to Linux. So:
+ *   - the internal storage (eMMC), the clocks (CRU, PMUCRU), GRF, PMUGRF, pinctrl and GPIO are the nodes of px30.dtsi,
+ *     with the compatibles the bootloader looks for. None of them may be deleted.
+ *   - There is no reserved-memory. The bootloader puts the kernel at 0x00280000, this tree at 0x08300000 and the
+ *     ramdisk at 0x0a200000, and it checks reserved-memory against areas of its own.
+ *   - The mmc aliases are the ones of Android's tree, which the bootloader already works with.
+ *   - Nothing here makes a driver of the bootloader move a pin: no pwm-backlight, no regulator with a switch, no power
+ *     chip, no "simple-panel", no display route.
  *
- * GPIOs this tree drives (each one as the vendor tree / vendor U-Boot uses it):
- *   GPIO0_B3 fan     hog, output high = fan on (vendor gpio-leds "Fan_h", active high,
- *                    default-state on; stock U-Boot drives it low in standby)
- *   GPIO3_B3 lamp    gpio-backlight "lamp": high = on, driven low = off at probe (vendor
- *                    gpio-leds "Lcd_power"; stock U-Boot's "led-gpios"; the vendor settings
- *                    app switches it together with the fan). The vendor's pwm-backlight
- *                    node has no pwms at all (it cannot probe), so the lamp is this GPIO.
- *                    It may also power the LCD panel (a sibling TXCZ board does that).
- *   GPIO3_C7 panel   enable (active high), driven low at probe, high at modeset
- *   GPIO3_A4 red     LED, active high, off
- *   GPIO3_B5 green   LED, active low, off
- *   GPIO0_C0 IR      input only (gpio-ir-receiver; the vendor's PWM1 capture pin)
- * Panel reset GPIO3_C6 (active low) is not in the tree: mainline panel-lvds would hold it
- * asserted for ever. init pulses it once the panel is enabled.
+ * Nothing here can change the processor's voltage or speed. There is no power chip, no table of speeds and no idle
+ * states, and the clocks stay as the bootloader set them (that is why assigned-clocks is removed below). The processor's
+ * supply (vdd_arm, a regulator run by PWM0 on GPIO0_B7) is never touched. The one regulator here is a fixed 1.8 V supply
+ * that nothing switches. The one voltage setting says that the VCCIO1 pins run at 1.8 V (see &io_domains). Both are in
+ * Android's tree too. The other groups of pins keep the setting the bootloader gave them.
  *
- * init keys its eMMC read-only marking on the words "eMMC read-only" in the model; this
- * model does not carry them; init marks the eMMC read-only on this board by its compatible instead.
+ * The GPIO pins this tree drives, each the way Android's tree or the bootloader does:
+ *   GPIO0_B3   fan, high = on: high from the start and for good
+ *   GPIO0_B2, GPIO0_C1, GPIO3_A7, GPIO3_B7   held high as well, because the fan and the lamp need them (see &gpio0)
+ *   GPIO3_B3   lamp, high = on: low at the start
+ *   GPIO3_C7   panel enable, high = on: low until the kernel sets up the screen
+ *   GPIO3_A4   red LED, high = on: off
+ *   GPIO3_B5   green LED, low = on: off
+ *   GPIO0_A2   Wi-Fi module, low = off
+ *   GPIO3_B4   reset of the HDMI input chip, low = reset
+ * The panel's reset, GPIO3_C6 (low = reset), is not driven from here: see the panel.
  */
 
 /dts-v1/;
@@ -50,10 +42,10 @@
 #include "rk3326.dtsi"
 
 / {
-	model = "HY300 unit 3 (RK3326, TXCZ board) v1";
-	compatible = "hy300,txcz-unit3", "rockchip,rk3326";
+	model = "HY300 projector (RK3326S, TXCZ board)";
+	compatible = "hy300,txcz", "rockchip,rk3326";
 
-	/* The vendor tree's own table (sdmmc, sdio, emmc): U-Boot runs on this tree too. */
+	/* The same numbers as in Android's tree, because the bootloader uses them too. */
 	aliases {
 		mmc0 = &sdmmc;
 		mmc1 = &sdio;
@@ -62,15 +54,15 @@
 
 	chosen {
 		stdout-path = "serial2:1500000n8";
-		/* U-Boot replaces this with its own line, and the kernel ignores both: its command
-		 * line is built in (CMDLINE_FORCE, linux/kernel.fragment). */
+		/* The bootloader puts its own line here, and the kernel uses neither: its command line is
+		 * built in (CMDLINE_FORCE, linux/kernel.fragment). */
 		bootargs = "console=tty0 console=ttyAMA0 console=ttyS2,1500000n8 clk_ignore_unused pd_ignore_unused rdinit=/init loglevel=7 panic=10 cpuidle.off=1 hy300.cap=0 hy300.boot=stock";
 	};
 
 	/*
-	 * 1 GiB. U-Boot rewrites this from its DRAM banks. The value here is what it wrote on
-	 * this board under stock Android (two banks: ATF below 0x200000 and OP-TEE at 0x08400000 +
-	 * 8 MiB left out), so even without the fixup Linux would not use those regions.
+	 * 1 GiB. The bootloader fills this in from the memory it finds. The numbers here are the ones it writes when it
+	 * starts Android. They leave out the two areas of the secure firmware: below 0x200000 (ATF) and 8 MiB from
+	 * 0x08400000 (OP-TEE). So Linux keeps off those even if the bootloader fills in nothing.
 	 */
 	memory@200000 {
 		device_type = "memory";
@@ -78,7 +70,8 @@
 		      <0x0 0x08c00000 0x0 0x37400000>;
 	};
 
-	/* Vendor: rockchip,remotectl-pwm on PWM1, pin GPIO0_C0 (function 1, no pull), NEC. */
+	/* The remote control's receiver (NEC codes). Android reads the same pin, without a pull, through its PWM1
+	 * (rockchip,remotectl-pwm). Here it is a plain GPIO input. */
 	ir-receiver {
 		compatible = "gpio-ir-receiver";
 		gpios = <&gpio0 RK_PC0 GPIO_ACTIVE_LOW>;
@@ -87,12 +80,14 @@
 	};
 
 	/*
-	 * The lamp (LED light source). No label and no reference on purpose: gpio-backlight
-	 * starts off only when the node has no phandle and no default-on (with a phandle it
-	 * would keep whatever level the pin reads). It probes with brightness 1 and power off.
-	 * On by hand only, with the fan running:
+	 * The lamp, an LED. It has to be off at the start, and may only be lit once the fan line is on. gpio-backlight
+	 * starts with it off only if nothing refers to this node, so the node has no label on purpose. (Otherwise the
+	 * lamp would keep whatever level the pin has.) Its brightness is already 1, so bl_power is the switch:
 	 *   echo 0 > /sys/class/backlight/lamp/bl_power     # lamp on
 	 *   echo 4 > /sys/class/backlight/lamp/bl_power     # lamp off
+	 * In Android's tree this pin is an LED called "Lcd_power" (the bootloader's "led-gpios"), and Android's settings
+	 * app switches it together with the fan. The pwm-backlight in that tree has no PWM, so it cannot be the lamp.
+	 * The pin may also feed the LCD panel.
 	 */
 	lamp {
 		compatible = "gpio-backlight";
@@ -101,7 +96,7 @@
 		pinctrl-0 = <&lamp_pin>;
 	};
 
-	/* Front LEDs, vendor names and flags, both off. */
+	/* The two LEDs at the front, as in Android's tree. Both off. */
 	leds {
 		compatible = "gpio-leds";
 
@@ -118,23 +113,7 @@
 		};
 	};
 
-	/*
-	 * Vendor /panel: "samsung,lsl070nl01", "simple-panel" (Rockchip's EVB entry), LVDS
-	 * bus-format 0x1011 (= vesa-24), 1024x600, 40.26 MHz; the same mode the stock U-Boot
-	 * recorded in /display-subsystem/route/route-lvds (1024x600, 40260 kHz, sync ends 1064 /
-	 * 612). No rockchip,cmd-type and no init sequence in the tree, and this board's U-Boot has
-	 * no hard-coded panel words. But its vendor kernel sends 26 command
-	 * blocks to the panel controller (sleep out, gamma ...) from code TXCZ added to
-	 * panel_simple_probe, over GPIO2_A1/A2/A3 (cs/clock/data) with GPIO3_C5 (controller reset)
-	 * and GPIO3_B7 (strobe). Without them the panel stays dark. /bin/u3lcd replays that
-	 * sequence; this tree only muxes those four pins to GPIO (lcd_ctl_pins; B7 is the hog's).
-	 * The vendor tree gives no width-mm/height-mm (the binding wants them; DRM then reports 0 mm).
-	 * Not linked to the lamp: a modeset must never light it.
-	 */
-	/*
-	 * The board's fixed 1.8 V rail, as the vendor tree has it. Nothing switches it. It is
-	 * here so that &io_domains can say which voltage the VCCIO1 pins run at.
-	 */
+	/* The board's 1.8 V supply, as in Android's tree. Nothing switches it. &io_domains below needs it. */
 	vcc_1v8: vcc-1v8 {
 		compatible = "regulator-fixed";
 		regulator-name = "vcc_1v8";
@@ -152,18 +131,29 @@
 		pinctrl-0 = <&wifi_enable_pin>;
 	};
 
+	/*
+	 * The LCD panel: LVDS, 1024x600, 40.26 MHz. The numbers are the ones in Android's tree (its bus-format 0x1011 is
+	 * vesa-24), and the bootloader uses the same (40260 kHz, sync ends at 1064 and 612).
+	 *
+	 * The panel stays dark until its controller has been sent 26 blocks of settings. Neither Android's tree nor the
+	 * bootloader has them; Android's kernel sends them from code of its own. Here /bin/txcz-panel does it, over
+	 * GPIO2_A1, A2 and A3 (select, clock, data), GPIO3_C5 (the controller's reset) and GPIO3_B7 (strobe). This tree
+	 * only makes the first four GPIO pins (lcd_ctl_pins). power-enable-hog below holds GPIO3_B7 high.
+	 *
+	 * The lamp is not linked to the panel, so that a change of the screen mode can never light it.
+	 */
 	panel {
 		compatible = "hy300,txcz-lvds-1024x600", "panel-lvds";
 		data-mapping = "vesa-24";
-		/* Required by Linux 6.18's panel-lvds (of_get_drm_panel_display_mode fails with -EINVAL
-		 * without them). Only DPI depends on them; the vendor tree has none,
-		 * so these are its placeholder panel's (Samsung LSL070NL01, 7", 154.2 x 85.9 mm). */
+		/* The kernel's panel driver refuses a panel without a size, and Android's tree gives none. This is
+		 * the size of the panel it names, a Samsung LSL070NL01 (7 inch, 154.2 x 85.9 mm). That one is only
+		 * left over from Rockchip's evaluation board, but nothing except the DPI depends on the size. */
 		width-mm = <154>;
 		height-mm = <86>;
 		enable-gpios = <&gpio3 RK_PC7 GPIO_ACTIVE_HIGH>;
-		/* No reset-gpios: mainline panel-lvds asserts it and never releases it.
-		 * GPIO3_C6 is only muxed to GPIO here; init pulses it (low 150 ms, then high) once the
-		 * panel is enabled, as the board's own U-Boot does in its panel prepare. */
+		/* No reset-gpios: the driver would put the panel into reset and never let it out again. GPIO3_C6
+		 * is only made a GPIO pin here. Once the panel is on, linux/initramfs/init takes it low for 150 ms
+		 * and then high, as the bootloader does. */
 		pinctrl-names = "default";
 		pinctrl-0 = <&panel_enable_pin &panel_reset_pin &lcd_ctl_pins>;
 
@@ -192,16 +182,15 @@
 };
 
 /*
- * The Wi-Fi/Bluetooth module's SDIO bus (the chip is a Seekwave SWT6621S: SV6160LITE, Bluetooth
- * chip 0x5302; the vendor tree says AP6330, the SDIO ID decides). From the vendor tree: SDIO
- * ff380000, 4-bit, 100 MHz, SDR104; /sdio-pwrseq = mmc-pwrseq-simple, reset GPIO0_A2 active low
- * (WL_REG_ON), post-power-on 300 ms; no supply switch and no reference clock.
+ * The bus of the Wi-Fi and Bluetooth module. The chip is a Seekwave SWT6621S (SV6160LITE, Bluetooth chip 0x5302).
+ * Android's tree calls it an AP6330, but the ID it gives on the bus is what counts. The settings are the ones in
+ * Android's tree: 4 data lines, SDR104 at 100 MHz. GPIO0_A2 (WL_REG_ON) switches the module on, and it needs 300 ms
+ * after that (sdio_pwrseq above). There is no supply to switch and no clock to give it.
  *
- * These pins (the VCCIO1 group) run at 1.8 V on this board. With the group left in its 3.3 V
- * setting, 4-bit gave CRC errors (-84) on every data read and only 1-bit at 25 MHz worked
- * (about 20 Mbit/s of Wi-Fi). With the group set to 1.8 V (&io_domains below) the vendor's own
- * mode works: 4-bit, SDR104 at 100 MHz, no errors, about 50 Mbit/s measured. The two go
- * together: this node needs a kernel with ROCKCHIP_IODOMAIN (linux/kernel.fragment).
+ * Its pins (the VCCIO1 group) run at 1.8 V, and the processor has to be told so (&io_domains below). While it takes them
+ * for 3.3 V, every read over 4 lines ends in a CRC error (-84), and only 1 line at 25 MHz works, which gives about
+ * 20 Mbit/s of Wi-Fi. At 1.8 V the full speed works without errors, and Wi-Fi gives about 50 Mbit/s. So this node needs
+ * a kernel with ROCKCHIP_IODOMAIN (linux/kernel.fragment).
  */
 &sdio {
 	bus-width = <4>;
@@ -220,9 +209,9 @@
 };
 
 /*
- * Pin voltage: only VCCIO1 (the Wi-Fi module's SDIO pins) is given, 1.8 V as in the vendor tree
- * (vccio1-supply = vcc_1v8). The bootloader leaves that group in its 3.3 V setting, which is what
- * broke 4-bit SDIO. The other groups are not listed, so the kernel leaves their settings alone.
+ * Tells the processor that the VCCIO1 pins (the Wi-Fi module's bus) run at 1.8 V, as Android's tree does. The bootloader
+ * leaves them set for 3.3 V. The other groups are not listed, so the kernel leaves them alone. A wrong voltage here can
+ * damage the processor, so the build checks that this is the only one (linux/check_pinvolt.py).
  */
 &io_domains {
 	vccio1-supply = <&vcc_1v8>;
@@ -259,7 +248,7 @@
 	/delete-property/ cpu-idle-states;
 };
 
-/* Always-on in px30.dtsi; not needed. */
+/* px30.dtsi switches these on. Nothing here needs them. */
 &vpu {
 	status = "disabled";
 };
@@ -273,10 +262,10 @@
 };
 
 /*
- * eMMC: 8-bit, plain high speed, no HS200/HS400, no supplies (nothing can switch its power
- * or I/O voltage). px30.dtsi's pins (GPIO1_A0-A7, B1, B2, function 2) are the eMMC's own;
- * the vendor tree uses them for nothing else. The vendor kernel caps this controller at
- * 37.5 MHz (max-frequency 37500000): if CRC errors show up at 52 MHz, use that.
+ * The internal storage (eMMC): 8 data lines, plain high speed. There is no HS200 or HS400 and no supply here, so nothing
+ * can switch its power or change its voltage. Its pins are the ones in px30.dtsi (GPIO1_A0 to A7, B1 and B2, function
+ * 2), and Android's tree uses them for nothing else. Android runs it at no more than 37.5 MHz: if CRC errors ever show
+ * up at 52 MHz, put 37500000 here. linux/initramfs/init makes all internal storage read-only as soon as it appears.
  */
 &emmc {
 	bus-width = <8>;
@@ -287,9 +276,9 @@
 };
 
 /*
- * Console UART2, no pin mux: its m0 pins (GPIO1_D2/D3) are SD-card data lines in the vendor
- * tree (sdmmc bus4), and the vendor's own UART2 node is disabled. Whatever mux the
- * bootloader left stays; the SD controller stays off so nothing takes the pins.
+ * The serial console (UART2). It gets no pins here: the usual ones (GPIO1_D2 and D3) are data lines of the SD card in
+ * Android's tree, and that tree keeps UART2 off. So the pins stay as the bootloader left them. The SD card controller
+ * stays off, so nothing else takes them either.
  */
 &uart2 {
 	/delete-property/ pinctrl-names;
@@ -299,25 +288,26 @@
 	status = "okay";
 };
 
-/* Present so a watchdog left running by the bootloader is pinged; the driver does not start it. */
+/* The bootloader may leave the watchdog running, and then the kernel has to keep it fed. The driver does not start it
+ * by itself. */
 &wdt {
 	status = "okay";
 };
 
 /*
- * SoC temperature (init's thermal_zone0 limit). Over-temperature resets through the CRU
+ * The processor's temperature (thermal_zone0). If it gets to 120 C, the chip resets itself through its clock controller
  * (mode 0).
  *
- * This board's chip is an RK3326S (its U-Boot's PX30S fixup moves cpu0 to px30s-cpu0-opp-table).
- * With mainline's px30 TSADC recipe the S chip's 12-bit codes (~2864 at 25 C) read as hotter
- * than the whole RK3328 table, the 120 C shutdown fires at once, and the board goes dark and
- * stays dark. "rockchip,px30s-tsadc" is our
- * kernel patch (linux/patches/hy300-px30s-tsadc.py): Rockchip's own S-chip recipe.
+ * The RK3326S has a different sensor from the RK3326: it gives 12-bit numbers, about 2864 at 25 C. Mainline's px30
+ * driver takes that for hotter than anything in its table, the 120 C shutdown fires at once, and the projector goes dark
+ * and stays dark. "rockchip,px30s-tsadc" is Rockchip's own way to read the S chip, which
+ * linux/patches/hy300-px30s-tsadc.py adds to the kernel. (The bootloader knows the chip as an RK3326S too: it moves cpu0
+ * to px30s-cpu0-opp-table.)
  *
- * GPIO0_A6 (the TSADC shutdown pin): px30.dtsi's "default" state muxes it to the shutdown
- * output; the vendor kernel selects its plain-GPIO state in CRU mode. Deleting the states
- * leaves the pin as reset left it, and the boards that went dark suggest a trip then reaches the power chip.
- * So every state here is the plain GPIO one: a trip can only reset the SoC, never cut power.
+ * GPIO0_A6 is the sensor's shutdown pin. px30.dtsi connects it to the shutdown signal in its "default" state, and that
+ * signal seems to reach the power chip, so a false alarm would cut the power. It is not enough to delete the states,
+ * because the pin then stays as the chip's reset left it. So every state here makes it a plain GPIO pin, as Android's
+ * kernel does: too much heat can reset the processor, but never cut the power.
  */
 &tsadc {
 	compatible = "rockchip,px30s-tsadc";
@@ -330,28 +320,23 @@
 	status = "okay";
 };
 
-/* GPU at the clock it boots with: no OPP table (no devfreq), no supply. */
+/* The graphics chip, at the speed the bootloader gave it: no table of speeds, no supply. */
 &gpu {
 	/delete-property/ operating-points-v2;
 	status = "okay";
 };
 
 /*
- * USB: the one socket is the OTG controller (vendor: dr_mode "otg", VBUS from an always-on
- * board rail with no switch). Dual role through the role switch, starting as host for the
- * USB stick that holds the root filesystem.
- */
-/*
- * This board's chip is an RK3326S. Its DSI/LVDS D-PHY is started the way Rockchip's U-Boot and 4.19
- * kernel do it on the S chip (linux/patches/hy300-px30s-dsidphy.py): LVDS logic reset first, and
- * U-Boot's LVDS voltage (VCOM 950 mV / VOD 350 mV), which Android keeps.
+ * The part that drives the panel's LVDS lines. In the RK3326S it has to be started the way Rockchip's U-Boot and 4.19
+ * kernel do it: reset the LVDS logic first, and set the LVDS voltage (VCOM 950 mV, VOD 350 mV), which Android keeps.
+ * linux/patches/hy300-px30s-dsidphy.py adds that to the kernel.
  */
 &dsi_dphy {
 	compatible = "rockchip,px30s-dsi-dphy";
 };
 
 &u2phy {
-	/* px30.dtsi re-parents the CRU's USB480M mux at probe; keep the bootloader's. */
+	/* px30.dtsi would switch the 480 MHz USB clock (USB480M) to another source. Keep the bootloader's. */
 	/delete-property/ assigned-clocks;
 	/delete-property/ assigned-clock-parents;
 	status = "okay";
@@ -361,6 +346,10 @@
 	status = "okay";
 };
 
+/*
+ * The projector's one USB socket. Its 5 V is always on, with no switch. The controller can be a host or a device ("otg"
+ * in Android's tree as well). It starts as a host, for the stick that Linux runs from.
+ */
 &usb20_otg {
 	dr_mode = "otg";
 	usb-role-switch;
@@ -368,7 +357,7 @@
 	status = "okay";
 };
 
-/* Display: VOPB -> PX30 LVDS encoder (DSI D-PHY in LVDS mode) -> panel, as the vendor routes it. */
+/* The way to the screen, as under Android: display controller (VOPB), LVDS encoder, the D-PHY in LVDS mode, panel. */
 &display_subsystem {
 	status = "okay";
 };
@@ -396,10 +385,9 @@
 };
 
 /*
- * The fan: vendor gpio-leds "Fan_h" = GPIO0_B3, flag active high, default-state "on", and
- * the vendor settings app writes 1 to run it, 0 to stop it; the stock U-Boot drives it low
- * while the projector waits in standby. So on = pin high. Driven when gpio0 probes, before
- * anything can light the lamp, and never released.
+ * The fan: high = on. In Android's tree it is an LED called "Fan_h", on from the start. Android's settings app writes 1
+ * to run it and 0 to stop it, and the bootloader keeps it low in standby. Here it goes high as soon as the GPIO driver
+ * is there, before anything can light the lamp, and it stays high.
  */
 &gpio0 {
 	fan-hog {
@@ -410,11 +398,10 @@
 	};
 
 	/*
-	 * With only the fan line high (RAM boot, no vendor U-Boot) the fan does not run.
-	 * The board's own U-Boot raises GPIO0_B2 ("a-gpios": 0 in standby, 1 once on)
-	 * and GPIO3_B7 ("enable-gpios": 0 in standby, 1 100 ms after power-on) at every power-on,
-	 * and the vendor kernel never touches either, so under Android both are high while it runs.
-	 * Held high here the same way: they look like the peripheral power enables (fan, lamp, panel).
+	 * With only its own line high, the fan does not turn. At every power-on the bootloader also raises GPIO0_B2 (its
+	 * "a-gpios") and, after 100 ms, GPIO3_B7 (its "enable-gpios"). Both are low in standby. Android never touches
+	 * either, so they stay high while it runs. They look like the power switches for the fan, the lamp and the
+	 * panel, so they are held high here too.
 	 */
 	power-a-hog {
 		gpio-hog;
@@ -424,10 +411,10 @@
 	};
 
 	/*
-	 * The fan and the light engine come on only with Android's whole start-up set
-	 * high (vendor gpio-leds, all default-state "on"): Fan_h B3, SPK_CRL C1 and HDMI_EN GPIO3_A7,
-	 * plus the U-Boot enables B2 / GPIO3_B7, then Lcd_power GPIO3_B3 (our "lamp"). With C1 and A7
-	 * low, Lcd_power gives nothing. Held high from boot, as Android does.
+	 * The fan and the lamp only work with everything high that Android raises at its start: Fan_h (GPIO0_B3),
+	 * SPK_CRL (GPIO0_C1) and HDMI_EN (GPIO3_A7), on top of the bootloader's two, and then Lcd_power (GPIO3_B3),
+	 * which is the lamp itself. With SPK_CRL and HDMI_EN low, the lamp's own line does nothing. So both are held
+	 * high from the start, as Android does.
 	 */
 	spk-crl-hog {
 		gpio-hog;
@@ -454,12 +441,12 @@
 };
 
 &pinctrl {
-	hy300-unit3 {
+	hy300 {
 		ir_rx_pin: ir-rx-pin {
 			rockchip,pins = <0 RK_PC0 RK_FUNC_GPIO &pcfg_pull_none>;
 		};
 
-		/* pulled toward the off level, in case the line is ever left as an input */
+		/* pulled to the off level, in case the pin is ever left as an input */
 		lamp_pin: lamp-pin {
 			rockchip,pins = <3 RK_PB3 RK_FUNC_GPIO &pcfg_pull_down>;
 		};
@@ -472,10 +459,8 @@
 			rockchip,pins = <3 RK_PC6 RK_FUNC_GPIO &pcfg_pull_none>;
 		};
 
-		/* panel controller serial pins (vendor led_cs/led_cl/led_da) and its reset (led_rst):
-		 * GPIO function only, driven by /bin/u3lcd. Their px30.dtsi groups (gmac, cif, lcdc)
-		 * belong to nodes this tree leaves disabled. */
-		/* the vendor tree's SDIO pin settings: pull-up, 8 mA (mainline: clock no pull, default drive) */
+		/* the Wi-Fi bus as Android's tree sets it: pull-ups and 8 mA (in px30.dtsi the clock line has no
+		 * pull-up, and all of them have the default strength) */
 		sdio_clk_8ma: sdio-clk-8ma {
 			rockchip,pins = <1 RK_PC5 1 &pcfg_pull_up_8ma>;
 		};
@@ -495,6 +480,9 @@
 			rockchip,pins = <0 RK_PA2 RK_FUNC_GPIO &pcfg_pull_none>;
 		};
 
+		/* The panel controller's select, clock, data and reset (Android: led_cs, led_cl, led_da, led_rst).
+		 * They are only made GPIO pins here; /bin/txcz-panel drives them. px30.dtsi has other uses for them
+		 * (gmac, cif, lcdc), but those nodes are off in this tree. */
 		lcd_ctl_pins: lcd-ctl-pins {
 			rockchip,pins = <2 RK_PA1 RK_FUNC_GPIO &pcfg_pull_none>,
 					<2 RK_PA2 RK_FUNC_GPIO &pcfg_pull_none>,
@@ -505,19 +493,17 @@
 };
 
 /*
- * The two I2C buses the vendor tree uses on this board: i2c0 (the tilt sensor) and i2c2 (the
- * RK628 HDMI input chip, at 0x50). No devices are described yet, there are no drivers for them:
- * the buses are switched on so the chips can be reached with i2c-tools. 100 kHz, as in the vendor
- * tree. Pins: GPIO0_B0/B1 and GPIO2_B7/C0, used by nothing else here.
+ * The two I2C buses of this board: i2c0 has the tilt sensor, i2c2 the HDMI input chip. Both run at 100 kHz, as in
+ * Android's tree. Nothing else here uses their pins (GPIO0_B0 and B1, GPIO2_B7 and C0).
  */
 &i2c0 {
 	clock-frequency = <100000>;
 	status = "okay";
 
 	/*
-	 * Tilt sensor: a Sensortek STK8327 (chip id 0x23, the vendor tree's stk8327_acc@0f).
-	 * Mainline does not know it by name; the STK8BA50 driver reads the same registers
-	 * (X, Y and Z at 0x02 to 0x07, range at 0x0f).
+	 * The tilt sensor is a Sensortek STK8327 (chip id 0x23, stk8327_acc@0f in Android's tree). Mainline does not
+	 * know it by name, but its driver for the STK8BA50 reads the same registers (X, Y and Z at 0x02 to 0x07, range
+	 * at 0x0f).
 	 */
 	accelerometer@f {
 		compatible = "sensortek,stk8ba50";
@@ -530,9 +516,10 @@
 	status = "okay";
 
 	/*
-	 * HDMI input: an RK628F that turns HDMI into 4-lane MIPI CSI-2 (pins and address from the
-	 * vendor tree, read back on the board: register 0x200 = 0x20230321). Reset is pulled high
-	 * on the board (running); plug-detect is low while a source is plugged in.
+	 * The HDMI input chip, an RK628F. It turns HDMI into a camera signal (MIPI CSI-2, 4 lanes). Its pins and
+	 * address are from Android's tree, and the chip answers there: register 0x200 reads 0x20230321. The board pulls
+	 * its reset high, so it runs by itself. The plug-detect pin is low while a source is plugged in. The driver is
+	 * in linux/hdmiin/.
 	 */
 	rk628: hdmi-bridge@50 {
 		compatible = "rockchip,rk628-csi-v4l2";
@@ -551,7 +538,7 @@
 	};
 };
 
-/* The camera interface that receives the bridge's MIPI CSI-2: D-PHY, ISP and its IOMMU. */
+/* The camera interface that takes the picture from the HDMI input chip: D-PHY, ISP and the ISP's IOMMU. */
 &csi_dphy {
 	status = "okay";
 };
@@ -574,10 +561,9 @@
 };
 
 /*
- * Sound, as the vendor tree has it: I2S1 (clock GPIO2_C2, frame GPIO2_C1, data out GPIO2_C4,
- * master clock out GPIO2_C3 at 256 x the sample rate) into a DAC with no control bus, then the
- * speaker amplifier, which SPK_CRL (GPIO0_C1, held on above) switches. The es7134 driver is the
- * mainline driver for a DAC of that kind.
+ * Sound, as in Android's tree: I2S1 (clock GPIO2_C2, frame GPIO2_C1, data out GPIO2_C4, master clock out GPIO2_C3 at 256
+ * times the sample rate) goes into a DAC that has no control bus, and from there to the speaker's amplifier. SPK_CRL
+ * (GPIO0_C1, held high above) switches the amplifier on. es7134 is mainline's driver for a DAC of this kind.
  */
 / {
 	speaker_dac: audio-dac {

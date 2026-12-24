@@ -1,7 +1,7 @@
 # The remote that comes with the HY300 (TXCZ board): NEC coding, address 0x01, 15 buttons.
 # Loaded by hy300-desktop-start with ir-keytable before the desktop starts.
-# Power (0x0140) and the three buttons between mute and the arrows (0x0143, 0x010f, 0x0100) are
-# left out until their jobs under Linux are decided.
+# Left out, because they have no job under Linux yet: power (0x0140) and the three buttons between mute and the arrows
+# (0x0143, 0x010f, 0x0100).
 [[protocols]]
 name = "hy300_txcz"
 protocol = "nec"

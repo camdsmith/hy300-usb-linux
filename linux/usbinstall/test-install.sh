@@ -15,7 +15,7 @@ T=/t; mkdir -p $T/bin $T/dt $T/tree/etc $T/tree/bin $T/fat; pass=0; fail=0
 ok() { if eval "$2"; then echo "  ok   $1"; pass=$((pass + 1)); else echo "  FAIL $1"; fail=$((fail + 1)); fi; }
 has() { case " $PARTS " in *" $1 "*) return 0;; esac; return 1; }
 sha() { sha256sum "$1" | cut -d' ' -f1; }
-printf 'AB12cd34\0' > $T/dt/serial-number; printf 'hy300,txcz-unit3\0rockchip,rk3326\0' > $T/dt/compatible
+printf 'AB12cd34\0' > $T/dt/serial-number; printf 'hy300,txcz\0rockchip,rk3326\0' > $T/dt/compatible
 head -c 3000000 /dev/urandom > $T/tree/bin/system; echo HY300INT > $T/init
 { printf 'ANDROID!stock'; head -c 4194291 /dev/urandom; } > $T/stock.img
 { printf 'ANDROID!linux'; head -c 4194291 /dev/urandom; } > $T/linux.img
@@ -29,7 +29,7 @@ N=stock-recovery-AB12cd34.img
 stick() {
 	mkfs.vfat $FAT >/dev/null; mount $FAT $T/fat; mkdir $T/fat/hy300-linux
 	printf '#!/system/bin/sh\nIMG_SHA=%s\nIMG_SIZE=4194304\n' $LINUX > $T/fat/txupdate.zip      # (the package holds its script unpacked)
-	cp $T/linux.img $T/fat/hy300-linux/u3rec.img; cp $T/stock.img $T/fat/hy300-linux/$N
+	cp $T/linux.img $T/fat/hy300-linux/linux-recovery.img; cp $T/stock.img $T/fat/hy300-linux/$N
 	(cd $T/fat/hy300-linux && sha256sum $N > $N.sha256)
 	head -c 4194304 /dev/urandom > $T/fat/hy300-linux/stock-recovery-AA00other.img      # another projector's
 	(cd $T/fat/hy300-linux && sha256sum stock-recovery-AA00other.img > stock-recovery-AA00other.img.sha256); umount $T/fat
@@ -42,7 +42,7 @@ prepare() {
 	sed -e "s#/proc/device-tree#$T/dt#g" -e "s#/proc/1/root/init#$T/init#" -e "s#ROOT=\$(findmnt[^)]*)#ROOT=$2#;s#^root=\$(findmnt[^)]*)#root=$2#" \
 		-e 's#^UD=$(part userdata 2>/dev/null) || UD=""#UD=$(part userdata)#' -e 's#^DISK=${UD%p\*}#DISK=$MISC#' \
 		-e "s#\"\${ROOT%\[0-9\]\*}1\"#$FAT#;s#\"\${root%\[0-9\]\*}1\"#$FAT#" -e "s#^need=.*#need=4000#" -e "s#cp -ax / #cp -a $T/tree/. #" \
-		-e "s#\"/var/lib/hy300/\\\$N\"#\"$T/none/\$N\"#;s#/mnt/stick#$T/none#" -e 's#^echo [sub] > /proc/sysrq-trigger.*##' -e 's#^sleep 3##' \
+		-e "s#\"/var/lib/hy300/\\\$N\"#\"$T/none/\$N\"#" -e 's#^echo [sub] > /proc/sysrq-trigger.*##' -e 's#^sleep 3##' \
 		"$S/$1" | awk -v m="$MISC" -v r="$REC" -v u="$UD" '/^part\(\) *\{/{print "part() { case $1 in misc) echo " m ";; recovery) echo " r ";; userdata) echo " u ";; esac; }"; skip=1} !skip{print} skip&&/^}/{skip=0}' > "$T/$1"
 	[ -z "${CUT:-}" ] || { n=$(grep -nF -- "$CUT" "$T/$1" | sed -n 1p | cut -d: -f1); [ -n "$n" ] || { echo "no line with $CUT"; exit 1; }; sed -i "${n}i kill -9 \$\$" "$T/$1"; }
 	sh -n "$T/$1" || exit 1
@@ -67,7 +67,7 @@ fresh linux; run hy300-install
 ok "the same with the kernel still in recovery (a start less than a minute old)" '[ $RC = 0 ] && [ "$(cmd)" = boot-recovery ] && [ "$(rec)" = linux ] && [ "$(label)" = HY300INT ]'
 fresh stock; printf X | dd of=$REC bs=1 seek=9000 conv=notrunc 2>/dev/null; run hy300-install
 ok "something unknown in recovery: refused, nothing changed" '[ $RC = 1 ] && [ -z "$(cmd)" ] && [ "$(label)" = android ] && grep -q "holds neither" $T/out'
-fresh stock; mount $FAT $T/fat; printf X | dd of=$T/fat/hy300-linux/u3rec.img bs=1 seek=9000 conv=notrunc 2>/dev/null; umount $T/fat; run hy300-install
+fresh stock; mount $FAT $T/fat; printf X | dd of=$T/fat/hy300-linux/linux-recovery.img bs=1 seek=9000 conv=notrunc 2>/dev/null; umount $T/fat; run hy300-install
 ok "the kernel on the stick is damaged: refused, nothing changed" '[ $RC = 1 ] && [ -z "$(cmd)" ] && [ "$(rec)" = stock ] && [ "$(label)" = android ] && on && grep -q "is damaged" $T/out'
 fresh stock; printf boot-recovery | dd of=$MISC conv=notrunc 2>/dev/null; run hy300-install
 ok "the boot message is not clear: refused before recovery is touched" '[ $RC = 1 ] && [ "$(rec)" = stock ] && [ "$(label)" = android ] && grep -q "is not clear" $T/out'

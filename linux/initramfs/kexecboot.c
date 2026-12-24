@@ -1,30 +1,25 @@
 /*
- * kexecboot: start a second Linux kernel from this one (kexec_file_load), on the two known boards only.
+ * kexecboot: try a new kernel, or a new device tree, from memory. Nothing is written to the projector: if the new one
+ * does not work, switch the projector off and on, and it starts as it did before.
  *
- *   kexecboot IMAGE [DTB [CMDLINE]]      load the arm64 Image IMAGE and jump to it (no return on success)
- *   kexecboot -n IMAGE [DTB [CMDLINE]]   load and check only, then unload (nothing is started)
+ *   kexecboot IMAGE [DTB [CMDLINE]]      start the kernel IMAGE now (does not come back if that works)
+ *   kexecboot -n IMAGE [DTB [CMDLINE]]   only load and check it, then drop it again (nothing is started)
  *
- * The desktop route over USB: the boot ROM loads at most ~7 MiB over USB, too small
- * for the desktop kernel (display + USB network + ext4 + NBD). So the small mininet kernel is
- * loaded from MaskROM as before, receives the desktop kernel over the USB network into RAM, and
- * this tool starts it. Nothing is written to any storage.
+ * IMAGE is out/kernel/Image. Its startup system and its command line are built in, so neither is passed on here. The
+ * running kernel stops the other three processor cores by itself before it jumps.
  *
- * The new kernel gets this kernel's own device tree (kexec_file_load on arm64 copies the boot
- * FDT and refreshes /chosen) and its built-in initramfs and command line (CMDLINE_FORCE), so no
- * initrd and an empty command line are passed. CPUs 1-3 are stopped through PSCI by the kernel.
- * CMDLINE: becomes /chosen/bootargs of the new kernel's tree (its /proc/cmdline stays the forced
- * one). init reads the stock profile from there, so "androidboot.storagemedia=emmc" makes a kernel
- * started this way behave as if the projector's own bootloader had started it: the way to try a
- * new kernel or tree from RAM on an installed projector before it goes into `recovery`.
- * DTB: a device tree for the new kernel instead, passed in the initrd slot, which the
- * running kernel uses as the base tree (linux/patches/hy300-kexec-dtb.py). Refused unless the
- * running kernel's command line has hy300.kexecdtb=1 (desk3 builds with that patch), so an
- * unpatched kernel never receives a tree it would take for an initrd.
+ * DTB is a new device tree, out/kernel/rk3326-hy300-txcz.dtb. Without one, the new kernel gets the tree that is in use
+ * now. On arm64, Linux can only pass on its own tree, so ours has a patch that takes a new one in the place of an
+ * initrd (linux/patches/hy300-kexec-dtb.py). A kernel without the patch would take the tree for an initrd. That is why
+ * a tree is only passed on if the running kernel has hy300.kexecdtb=1 in its command line (linux/kernel.fragment).
  *
- * Refuses unless: the running tree is the TXCZ board's (compatible hy300,txcz-unit3) or the Q2707
- * board's (hy300,q2707-unit2); IMAGE is a regular file of 1..64 MiB carrying the
- * arm64 Image magic "ARM\x64" at offset 0x38; a DTB must carry the same board compatible as the
- * running tree (one board's tree never reaches the other: their pins differ).
+ * CMDLINE goes into the new kernel's /proc/device-tree/chosen/bootargs. Nothing here reads it: the kernel uses the line
+ * that is built in, and /proc/cmdline shows that one. It is there for trials of your own.
+ *
+ * It stops unless
+ *   - this is the TXCZ board (hy300,txcz in the device tree that is in use now);
+ *   - IMAGE is a file of at most 64 MiB with the mark of an arm64 kernel ("ARM\x64" at 0x38);
+ *   - DTB is a device tree of at most 1 MiB for this same board. Another board's tree would drive the wrong pins.
  */
 #include <fcntl.h>
 #include <linux/reboot.h>
@@ -42,25 +37,24 @@
 #define KEXEC_FILE_NO_INITRAMFS 0x4
 #endif
 
-static const char *BOARDS[] = {"hy300,txcz-unit3", "hy300,q2707-unit2"};
+#define BOARD "hy300,txcz"
 
-/* the running tree's board compatible, or NULL if it is neither known board */
-static const char *board(void)
+/* is this the TXCZ board, by the device tree in use now? */
+static int is_txcz(void)
 {
 	char b[512];
 	int fd = open("/proc/device-tree/compatible", O_RDONLY);
 	if (fd < 0)
-		return NULL;
+		return 0;
 	ssize_t n = read(fd, b, sizeof b - 1);
 	close(fd);
 	if (n <= 0)
-		return NULL;
+		return 0;
 	b[n] = 0;
 	for (ssize_t i = 0; i < n; i += strlen(b + i) + 1)
-		for (unsigned k = 0; k < sizeof BOARDS / sizeof BOARDS[0]; k++)
-			if (!strcmp(b + i, BOARDS[k]))
-				return BOARDS[k];
-	return NULL;
+		if (!strcmp(b + i, BOARD))
+			return 1;
+	return 0;
 }
 
 /* does the blob in fd (size n) contain the NUL-terminated string s? */
@@ -90,9 +84,8 @@ int main(int argc, char **argv)
 		printf("STOP: command line longer than 1024 bytes\n");
 		return 3;
 	}
-	const char *bd = board();
-	if (!bd) {
-		printf("STOP: not a known board's tree (no hy300,txcz-unit3 or hy300,q2707-unit2 in /proc/device-tree/compatible)\n");
+	if (!is_txcz()) {
+		printf("STOP: not the TXCZ board (no " BOARD " in /proc/device-tree/compatible)\n");
 		return 3;
 	}
 	int fd = open(img, O_RDONLY);
@@ -110,7 +103,7 @@ int main(int argc, char **argv)
 		printf("STOP: %s has no arm64 Image magic at 0x38\n", img);
 		return 3;
 	}
-	printf("kexecboot: %s, %lld bytes, arm64 Image, on %s\n", img, (long long)st.st_size, bd);
+	printf("kexecboot: %s, %lld bytes, arm64 Image\n", img, (long long)st.st_size);
 	int dfd = -1;
 	if (dtb) {
 		char cl[2048];
@@ -132,11 +125,11 @@ int main(int argc, char **argv)
 			printf("STOP: %s is not a device tree blob (magic d00dfeed, 64 B .. 1 MiB, totalsize within the file)\n", dtb);
 			return 3;
 		}
-		if (!blob_has(dfd, ds.st_size, bd)) {
-			printf("STOP: %s is not a %s tree (the board running now)\n", dtb, bd);
+		if (!blob_has(dfd, ds.st_size, BOARD)) {
+			printf("STOP: %s is not a tree for the TXCZ board (no " BOARD " in it)\n", dtb);
 			return 3;
 		}
-		printf("kexecboot: device tree %s, %lld bytes, %s\n", dtb, (long long)ds.st_size, bd);
+		printf("kexecboot: device tree %s, %lld bytes\n", dtb, (long long)ds.st_size);
 	}
 	fflush(stdout);
 	if (cmd[0])

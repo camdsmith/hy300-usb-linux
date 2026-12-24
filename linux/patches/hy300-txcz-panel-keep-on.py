@@ -1,19 +1,22 @@
 #!/usr/bin/env python3
-"""HY300 TXCZ board: never drop the LVDS panel's enable line once it is up.
+"""Keeps the LCD panel's controller powered while the desktop changes the screen mode (run by linux/build.sh).
 
     python3 -I hy300-txcz-panel-keep-on.py /path/to/linux-6.18.x       exit 0 = patched (or already)
 
-Weston's first modeset makes the picture go dark again (lamp on, panel dark); a
-second run of /bin/u3lcd (the panel controller's 26 command blocks) brings it back. panel-lvds
-drops enable-gpios (GPIO3_C7) in unprepare at every modeset; on this board that line powers the panel
-controller, whose settings are sent once after boot, as the board's own Android kernel does (it never
-lowers the line again either). So for compatible "hy300,txcz-lvds-1024x600" only, unprepare leaves
-the line high. Every other panel is untouched. Every edit must find its anchor exactly once.
+The panel on the TXCZ board has a controller of its own, and /bin/txcz-panel sends it its settings once, at the start.
+The kernel's panel driver (panel-lvds) takes the panel's enable line (GPIO3_C7) low at every change of mode, and the
+desktop makes such a change when it comes up. On this board that line powers the controller, so the settings would be
+lost: the lamp stays lit, but the picture is gone until txcz-panel runs again.
+
+Android's kernel sends the settings only once too, and never takes the line low. So for this one panel (compatible
+"hy300,txcz-lvds-1024x600") the driver now leaves it high. Every other panel is handled as before.
+
+The edit must find its place in the source exactly once, or the build stops.
 """
 import os
 import sys
 
-TAG = "HY300 unit 3 (TXCZ): keep the panel controller powered"
+TAG = "HY300 (TXCZ board): keep the panel controller powered"
 
 
 def main(root):
@@ -28,9 +31,9 @@ def main(root):
     n = src.count(old)
     if n != 1:
         sys.exit("hy300-txcz-panel-keep-on: anchor found %d times" % n)
-    new = """	/* %s: its enable line powers the panel
-	 * controller, whose settings (/bin/u3lcd) are sent once after boot; dropping the line at a
-	 * modeset wipes them (27 Nov). Its vendor kernel never lowers it either. */
+    new = """	/* %s. This line is its supply, and
+	 * its settings are sent only once, at the start (/bin/txcz-panel). If the line went low at a change
+	 * of mode, they would be gone. Android's kernel never takes it low either. */
 	if (lvds->enable_gpio && !of_device_is_compatible(lvds->dev->of_node, "hy300,txcz-lvds-1024x600"))
 		gpiod_set_value_cansleep(lvds->enable_gpio, 0);
 """ % TAG

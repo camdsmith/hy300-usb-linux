@@ -1,43 +1,38 @@
 #!/usr/bin/env bash
-# The `recovery` partition image (our kernel + the TXCZ board's tree) that the stick package writes.
+# Make the image that the stick package writes into the projector's `recovery` partition: our kernel and the TXCZ
+# board's device tree in an Android boot image, because that is what the projector's bootloader (U-Boot) can start.
 #
-#   linux/usbinstall/make-recovery.sh KERNEL_IMAGE DTB default|FIRST32MIB_DUMP OUT.img
+#   linux/usbinstall/make-recovery.sh KERNEL_IMAGE DTB OUT.img
 #
-#   KERNEL_IMAGE      out/kernel/Image
-#   DTB               the TXCZ board's tree (out/kernel/rk3326-hy300-txcz.dtb), raw in `second`
-#   default           the TXCZ firmware's own `boot` header values (kernel 0x10008000, ramdisk 0x11000000,
-#                     second 0x10f00000, tags 0x10000100, os_version 0x18000167), read from a projector
-#   FIRST32MIB_DUMP   or a dump of a projector's first 32 MiB: its `boot` header at LBA 51200
-#   OUT.img           exactly 113,246,208 bytes = the TXCZ board's `recovery` partition (LBA 133120..354303),
-#                     zero-padded to the partition's exact size
+#   KERNEL_IMAGE   out/kernel/Image
+#   DTB            out/kernel/rk3326-hy300-txcz.dtb
+#   OUT.img        filled up with zeros to the exact size of the partition: 113,246,208 bytes (sectors 133120 to 354303)
 #
-# Header v0, page 2048, no recovery_dtbo: U-Boot then applies no overlay and hands Linux the tree
-# in `second` (from reading the vendor U-Boot), when the start is a BCB or
-# 0x5242C303 recovery. A power-button recovery would hand it Android's tree: not used.
+# The header is version 0 with 2048-byte pages and no recovery_dtbo, and the device tree is its `second` part, as it is.
+# With that, the projector's U-Boot puts no overlay on the tree and hands it to Linux, if the boot message in `misc` or
+# the boot-mode register (0x5242C303) asked for `recovery`. For a recovery that was asked for with the power button it
+# takes Android's own tree instead, so this project never starts that way.
 set -euo pipefail
 HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd); TOP=$(cd "$HERE/../.." && pwd)
-K=$1; DTB=$2; V32=$3; OUT=$4
+[ $# = 3 ] || { echo "usage: make-recovery.sh KERNEL_IMAGE DTB OUT.img"; exit 1; }
+K=$1; DTB=$2; OUT=$3
 PART=113246208
 [ "$(head -c 4 "$DTB" | xxd -p)" = d00dfeed ] || { echo "$DTB is not a device tree blob"; exit 1; }
 [ "$(dd if="$K" bs=1 skip=56 count=4 2>/dev/null)" = "ARMd" ] || { echo "$K is not an arm64 Image"; exit 1; }
-fdtget "$DTB" / compatible | grep -qw "hy300,txcz-unit3" || { echo "$DTB is not the TXCZ board's tree"; exit 1; }
+fdtget "$DTB" / compatible | grep -qE '(^| )hy300,txcz( |$)' || { echo "$DTB is not the TXCZ board's tree"; exit 1; }
 [ "$(fdtget -t x "$DTB" /syscon@ff010000/reboot-mode mode-recovery)" = 5242c303 ] || { echo "$DTB: no mode-recovery 0x5242c303"; exit 1; }
 W=$(mktemp -d); trap 'rm -rf "$W"' EXIT
 mkdir -p "$W/img"
 cp "$K" "$W/img/kernel"; cp "$DTB" "$W/img/second"
 : > "$W/img/ramdisk"
-python3 - "$V32" "$W/img/header.json" <<'EOF'
-import json, struct, sys
-if sys.argv[1] == "default":       # the TXCZ firmware (rk3326_sgo, Android 12) boot header values
-    ka, ra, sa, ta, osv = 0x10008000, 0x11000000, 0x10f00000, 0x10000100, 0x18000167
-else:
-    b = open(sys.argv[1], "rb").read()[51200 * 512: 51200 * 512 + 2048]      # the projector's own boot header
-    assert b[:8] == b"ANDROID!", "no boot image at LBA 51200 of the given dump"
-    ks, ka, rs, ra, ss, sa, ta, ps, ver, osv = struct.unpack_from("<10I", b, 8)
-json.dump({"kernel_addr": ka, "ramdisk_addr": ra, "second_addr": sa, "tags_addr": ta, "page_size": 2048,
-           "header_version": 0, "os_version": osv, "name": "hy300-u3-linux",
+python3 - "$W/img/header.json" <<'EOF'
+import json, sys
+# The addresses and the version are those in the `boot` image of the projector's own Android (rk3326_sgo, Android 12).
+# A size of 1 only says that the part is there: androidimg.py takes the real size from the file.
+json.dump({"kernel_addr": 0x10008000, "ramdisk_addr": 0x11000000, "second_addr": 0x10f00000, "tags_addr": 0x10000100,
+           "page_size": 2048, "header_version": 0, "os_version": 0x18000167, "name": "hy300-linux",
            "cmdline": "", "extra_cmdline": "",
-           "kernel_size": 1, "ramdisk_size": 0, "second_size": 1}, open(sys.argv[2], "w"), indent=1)
+           "kernel_size": 1, "ramdisk_size": 0, "second_size": 1}, open(sys.argv[1], "w"), indent=1)
 EOF
 python3 "$TOP/scripts/androidimg.py" pack "$W/img" "$W/rec.img"
 python3 "$TOP/scripts/androidimg.py" unpack "$W/rec.img" "$W/check" > /dev/null

@@ -99,16 +99,17 @@ bad=$(find "$R/root" "$R/etc" "$R/usr" ! -uid 0 | sed -n 1,3p)
 [ -z "${AUTHKEY:-}" ] || [ "$(grep -c . "$R/root/.ssh/authorized_keys")" = 1 ] || { echo "authorized_keys is not one key"; exit 1; }
 # Size: the content plus ~1 GiB of free blocks. A first image measures the filesystem's own
 # overhead (inode tables, journal); a second one is made only if the free space is off by > 64 MiB.
-# Never more than MAX (3.8 GiB): the simple stick is FAT32, whose files must be under 4 GiB.
+# Never more than MAX (3.8 GiB): together with the 1 GiB partition in front of it, that fits an 8 GB stick easily.
 MAX=3891
 used=$(du -sm "$R" | cut -f1)
 size=$(( used + used * 6 / 100 + 64 + 1024 ))
 I=/work/$NAME.ext4
 free_mib() { dumpe2fs -h "$I" 2>/dev/null | awk -F: '/^Free blocks/{gsub(/ /,"",$2); print int($2*4096/1048576)}'; }
+# Without two newer ext4 features, so that an older Linux (Ubuntu 22.04, say) can check and repair the stick as well.
 for pass in 1 2; do
 	capped=0; [ "$size" -gt "$MAX" ] && { size=$MAX; capped=1; }
 	rm -f "$I"
-	mke2fs -q -t ext4 -L "$LABEL" -b 4096 -d "$R" "$I" "${size}M"
+	mke2fs -q -t ext4 -O ^orphan_file,^metadata_csum_seed -L "$LABEL" -b 4096 -d "$R" "$I" "${size}M"
 	free=$(free_mib)
 	[ "$capped" = 1 ] && break
 	[ "$free" -ge 960 ] && [ "$free" -le 1088 ] && break
@@ -121,7 +122,6 @@ if [ "$capped" = 1 ]; then
 	margin="free margin REDUCED to $free MiB to stay within 3.8 GiB"
 	echo "$margin"
 fi
-[ "$(stat -c %s "$I")" -lt 4294967296 ] || { echo "image is not under 4 GiB (FAT32)"; exit 1; }
 e2fsck -fn "$I" > /work/fsck.log 2>&1 || { cat /work/fsck.log; echo "e2fsck -fn not clean"; exit 1; }
 cp "$I" "/out/$NAME.ext4"
 ( cd /out && sha256sum "$NAME.ext4" > SHA256SUMS )

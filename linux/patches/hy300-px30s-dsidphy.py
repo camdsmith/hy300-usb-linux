@@ -1,32 +1,30 @@
 #!/usr/bin/env python3
-"""RK3326S / PX30S LVDS output for a Linux 6.18 tree: the D-PHY's LVDS voltage register.
+"""Gets a picture out of the RK3326S: its LVDS transmitter has to be started in its own way (run by linux/build.sh).
 
     python3 -I hy300-px30s-dsidphy.py /path/to/linux-6.18.x       exit 0 = patched (or already)
 
-Setting the register at run time (devmem, LVDS already running) does not
-bring an image; Android runs with U-Boot's value in it and the LVDS link started in U-Boot's
-order, so the patch reproduces both at link start: Rockchip's 4.19 kernel and U-Boot reset
-the LVDS digital logic first (before mode select and PLL), mainline resets it last.
-Mainline's late reset also puts the voltage register back to its default (it reads 0x0A
-after boot), so the late reset is skipped for rockchip,px30s-dsi-dphy: reset first and
-only first, as Rockchip does.
+The TXCZ board has an RK3326S, which Rockchip also calls PX30S. Mainline Linux drives its display transmitter (the
+D-PHY) like the one in the older RK3326. Then everything looks right (CRTC active, LVDS-1 enabled, GRF PD_VO_CON1
+reads 0x1840) and the lamp is lit, but the panel shows nothing.
 
-Why: the TXCZ board's chip is an RK3326S. Rockchip's U-Boot (next-dev, drivers/video/drm/inno_video_combo_phy.c)
-gives the S chip the 2.5 GHz D-PHY description (soc_is_px30s()) and, in LVDS mode, calls
-inno_dsiphy_lvds_voltage_set(): LVDS part reg 0x04, bits 5:4 = VCOM, bits 7:6 = VOD, defaults
-"inno,lvds-vcom" 950 mV -> VCOM(2) and "inno,lvds-vod" 350 mV -> VOD(2), i.e. 0xA0 in bits 7:4.
-Its comment: the 1 GHz version (RK3326) "does not have voltage register", which is why mainline,
-written for the RK3326, never sets it. Without it the TXCZ panel is lit but shows nothing while the
-whole display pipeline is up (CRTC active, LVDS-1 enabled, GRF PD_VO_CON1 0x1840, the same as on the Q2707 board).
+Rockchip's U-Boot (next-dev, drivers/video/drm/inno_video_combo_phy.c) treats the S chip (soc_is_px30s()) differently:
+  - it uses the description of the 2.5 GHz D-PHY, not the 1 GHz one;
+  - in LVDS mode it sets a voltage register (inno_dsiphy_lvds_voltage_set()): LVDS part, register 0x04, bits 5:4 = VCOM,
+    2 for 950 mV, and bits 7:6 = VOD, 2 for 350 mV, so 0xA0 in bits 7:4. (Those are its defaults for "inno,lvds-vcom"
+    and "inno,lvds-vod".) The RK3326 has no such register, and mainline was written for that one, so it never sets it.
+The order matters too. Rockchip's U-Boot and its 4.19 kernel reset the LVDS logic first, before they choose the mode
+and start the PLL. Mainline resets it last, and that puts the voltage register back to its default (it then reads
+0x0A). Setting the register afterwards, with LVDS already running, does not bring a picture. So on the S chip this
+patch resets first, sets the voltage, and leaves the late reset out. Android runs with the same voltage.
 
-Adds compatible "rockchip,px30s-dsi-dphy" (mainline's own 2.5 GHz data, as used for the RK3568 and
-RV1126, + the S-chip LVDS start below); every other
-compatible is untouched. Every edit must find its anchor exactly once, or the build stops.
+All of this is only for the compatible "rockchip,px30s-dsi-dphy", which linux/dts/rk3326-hy300-txcz.dts uses. It gets
+the 2.5 GHz data that mainline has for the RK3568 and RV1126, and the start described above. Every other chip is
+driven as before. Every edit must find its place in the source exactly once, or the build stops.
 """
 import os
 import sys
 
-DATA = '''/* RK3326S (PX30S): 2.5 GHz D-PHY with an LVDS voltage register (HY300 unit 3) */
+DATA = '''/* RK3326S (PX30S): 2.5 GHz D-PHY with an LVDS voltage register */
 static const struct inno_video_phy_plat_data px30s_video_phy_plat_data = {
 	.inno_mipi_dphy_timing_table = inno_mipi_dphy_timing_table_max_2_5GHz,
 	.num_timings = ARRAY_SIZE(inno_mipi_dphy_timing_table_max_2_5GHz),
@@ -35,8 +33,8 @@ static const struct inno_video_phy_plat_data px30s_video_phy_plat_data = {
 
 '''
 
-LVDS_SET = '''	/* RK3326S (HY300 unit 3): Rockchip's order and voltage. Reset the LVDS digital logic first,
-	 * then VCOM 950 mV / VOD 350 mV as Rockchip's U-Boot sets them (Android keeps that value). */
+LVDS_SET = '''	/* RK3326S (HY300, TXCZ board): Rockchip's order and voltage. Reset the LVDS logic first, then set
+	 * VCOM to 950 mV and VOD to 350 mV, as Rockchip's U-Boot does (Android keeps that value). */
 	if (of_device_is_compatible(inno->dev->of_node, "rockchip,px30s-dsi-dphy")) {
 		phy_update_bits(inno, REGISTER_PART_LVDS, 0x00,
 				LVDS_DIGITAL_INTERNAL_RESET_MASK,

@@ -1,34 +1,23 @@
 #!/bin/sh
-# /init for the HY300 (RK3326 boards). Runs from RAM as PID 1.
+# The startup script. It is built into the kernel, which starts it from memory as the first process, and it runs until
+# the projector restarts or is switched off.
 #
-# 1. Mount the kernel filesystems and save evidence to /run/www (RAM):
-#    cmdline, cpuinfo, meminfo, iomem, the running config, the device tree the
-#    kernel actually received (and its sha256), bound drivers, the watchdog and
-#    boot-mode registers, the clock tree, and the 128 KiB at 0x08300000 where
-#    U-Boot keeps the vendor kernel device tree.
-# 2. Become a USB device on the projector's own socket (2207:fff0): ACM
-#    console + NCM network. The host computer drives the ACM data pipe directly with
-#    scripts/acmcon.py, so it needs no serial-port permissions.
-#    A kernel without networking (the "mini" build, linux/mini.fragment) gets
-#    the ACM console only: no NCM function, no usb0, no httpd.
-# 3. Card kernel: the panel, the Debian root on the SD card and the desktop start
-#    straight after the gadget is bound, without waiting for a host computer, and every
-#    boot's log is kept on the card (/var/log/hy300/boots/ in the Debian tree).
-# 4. Keep the USB PHY switched on (mainline suspends it when it sees no 5 V).
-#    If the host computer has not configured the gadget within 45 s, re-bind it and wait
-#    30 s more. Then, with a desktop running: stay up (port to USB host if the kernel can
-#    and /etc/hy300/usb-port allows). Without one (a USB-loaded kernel): park in MaskROM at
-#    100 + 20 * code s after boot, so the time the board takes to come back says what
-#    failed (codes further down).
-#    Any reset before the console works or the desktop is up lands in MaskROM; after
-#    that, a reset starts the same boot again (see the boot-mode register below).
-#    A session cap (hy300.cap=N, 0 = none) parks the board in MaskROM (lamp off), and so
-#    does the SoC temperature limit.
-# 5. Otherwise: a shell on the ACM console, busybox httpd serving /run/www
-#    (httpd only when the kernel has networking).
+# The projector's own bootloader has just started this kernel from the `recovery` partition. This script then
 #
-# The eMMC is switched read-only as soon as it appears. Only the stock profile writes to it:
-# the boot message in `misc`, and Android's own recovery back into `recovery` (hy300-give-back).
+#   1. makes the internal storage read-only,
+#   2. switches the USB socket and the panel on,
+#   3. looks for the Linux system: on a USB stick (a filesystem labelled HY300LINUX), or else on the internal storage,
+#      if hy300-install has put it there (labelled HY300INT),
+#   4. puts Android's own recovery back from the copy on the stick (hy300-give-back says why),
+#   5. starts the desktop from the Linux system it found, and
+#   6. keeps an eye on the heat and on the stick.
+#
+# If there is no Linux system, or no desktop comes up, the projector goes back to Android.
+#
+# Only two things on the internal storage are ever written from here: the boot message in `misc`, and Android's own
+# recovery back into `recovery`. (If Linux is installed there, it writes its own files as well.)
+#
+# Everything used here is in BusyBox or in linux/initramfs: when this runs there is no Debian yet, and maybe never.
 
 PATH=/bin:/sbin
 export PATH
@@ -40,389 +29,116 @@ mount -t sysfs sysfs /sys
 grep -q " /dev " /proc/mounts || mount -t devtmpfs devtmpfs /dev
 mkdir -p /dev/pts && mount -t devpts devpts /dev/pts
 mount -t tmpfs tmpfs /run
-mount -t configfs configfs /sys/kernel/config
 mount -t debugfs debugfs /sys/kernel/debug
+ifconfig lo 127.0.0.1 up 2>/dev/null                # programs on the desktop talk to each other through it
 
-W=/run/www
-mkdir -p "$W"
-# /run/plog holds the path of this boot's log on the SD card once the Debian root is mounted
-# (a file, not a variable, so the background loops started earlier write there too).
+# Every line goes to the kernel's log and to memory. Once the Linux system is mounted, it also goes to a file there:
+# /run/bootlog then holds the name of that file (in a file, because the loops in the background need it too).
 log() {
 	m="[init $(cut -d' ' -f1 /proc/uptime)] $*"
-	echo "$m" >> "$W/init.log"
-	p=$(cat /run/plog 2>/dev/null)
+	echo "$m" >> /run/init.log
+	p=$(cat /run/bootlog 2>/dev/null)
 	[ -n "$p" ] && echo "$m" >> "$p"
 	echo "$m" > /dev/kmsg
 }
+keep_dmesg() { p=$(cat /run/bootlog 2>/dev/null); [ -z "$p" ] || dmesg > "${p%.log}.dmesg"; }
+# Messages for the owner, on the wall under what is there already, or on an empty screen.
+wall() { [ -c /dev/tty1 ] && printf '  %s\n' "$@" > /dev/tty1 2>/dev/null; return 0; }
+clean_wall() { [ -c /dev/tty1 ] && printf '\033c\n' > /dev/tty1 2>/dev/null; wall "$@"; }
 
-# Breadcrumb (linux/patches/hy300-mark.py): the kernel leaves its last boot stage in PMU GRF
-# OS_REG1 (0xff010204), which survives a watchdog reset; init carries on with 0x3000+.
-# Only on the projector (under QEMU that address is not a register).
-MARKS=0
-grep -q "hy300,q2707-unit2" /proc/device-tree/compatible 2>/dev/null && MARKS=1
-mark() { [ "$MARKS" = 1 ] && devmem 0xff010204 32 $(( 0xC0DE0000 | $1 )) >/dev/null 2>&1; return 0; }
-mark 0x3001
+log "startup script, Linux $(uname -r)"
 
-log "HY300 unit 2 bring-up v1: init starting"
-
-# Safety net, first thing: the boot-mode register decides where a reset lands.
-# `rebootto loader` overwrites it through the kernel's reboot-mode driver.
-# 0x5242C301 = BOOT_LOADER (U-Boot) = BOOT_BL_DOWNLOAD (Linux); 0xEF08A53C = MaskROM.
-# It is not preset to Loader here. Until the host computer has configured the USB console, the
-# register is held at MaskROM (BOOT_BROM_DOWNLOAD), so a hang or a watchdog reset
-# before then comes back as MaskROM, which the host can always recover from. The boot ROM
-# honours that value even with a bootable card in the slot.
-# Presetting Loader at once would make a card image that hangs after this point
-# restart from the card for ever. The preset to Loader happens once the console works.
-# hy300.boot=stock = started by the projector's own U-Boot from the `recovery` partition
-# (installed by the signed USB update). Then: never touch the boot-mode register (the vendor U-Boot
-# reads it: Loader would land in Rockusb, MaskROM in the boot ROM), no USB console gadget (the
-# socket is a USB host for the stick that holds our root filesystem), and Android/Linux is chosen
-# by the boot message in misc ("boot-recovery" = this Linux; empty = Android).
-STOCK=0
-grep -q "hy300.boot=stock" /proc/cmdline && STOCK=1
-# One kernel serves both routes (desk3: kexec in RAM, and the TXCZ board's `recovery` partition). The
-# vendor U-Boot always puts "androidboot.storagemedia=" into /chosen/bootargs (its rockchip_get_bootdev);
-# the forced command line hides it from /proc/cmdline but not from the tree. MaskROM and kexec starts
-# never have it (our trees carry no androidboot items; kexecboot passes an empty command line).
-if [ "$STOCK" = 0 ] && tr '\0' ' ' < /proc/device-tree/chosen/bootargs 2>/dev/null | grep -q "androidboot.storagemedia="; then
-	STOCK=1
-	log "started by the vendor U-Boot (androidboot.storagemedia= in /chosen/bootargs): stock profile"
-fi
-# hy300.nobcb=1 (desk3): this Linux never writes "boot-recovery"
-# into misc, so every power-on is Android; it only clears a boot message somebody else left there.
-NOBCB=0
-grep -q "hy300.nobcb=1" /proc/cmdline && NOBCB=1
-# WRAP=1 = started by a vendor U-Boot through linux/usbinstall/wrap-dtb.py (the Q2707 board's SD card or
-# USB stick: our tree says hy300.dtbwrap=1). Standalone, no host computer: no session cap (the 80 C limit stays),
-# and the boot-mode register is not preset to Loader, so a reset or a short mains-off starts the projector
-# normally again instead of leaving it in U-Boot's download mode (a dark projector).
-WRAP=0
-tr '\0' ' ' < /proc/device-tree/chosen/bootargs 2>/dev/null | grep -q "hy300.dtbwrap=1" && WRAP=1
-[ "$WRAP" = 1 ] && log "started by the vendor U-Boot through the wrapper (hy300.dtbwrap=1): standalone, no cap, no Loader preset"
-devmem 0xff010200 32 > "$W/bootmode_reg.txt" 2>&1
-if [ "$STOCK" = 1 ]; then
-	log "started by the vendor U-Boot (hy300.boot=stock): boot-mode register $(cat "$W/bootmode_reg.txt"), left alone"
-else
-	devmem 0xff010200 32 0xEF08A53C
-	log "boot-mode register was $(cat "$W/bootmode_reg.txt"), held at BROM download until the console is configured: now $(devmem 0xff010200 32)"
-fi
+# If the kernel hangs, the chip restarts the projector after 30 seconds.
 if [ -c /dev/watchdog ]; then
-	watchdog -t 5 -T 30 /dev/watchdog && log "hardware watchdog started (30 s, pinged every 5 s)"
+	watchdog -t 5 -T 30 /dev/watchdog && log "hardware watchdog on"
 else
-	log "no /dev/watchdog: hang protection is panic=5 only"
+	log "no /dev/watchdog: after a hang somebody has to pull the plug"
 fi
-mark 0x3002
 
-# Session cap, enforced here and not by the host computer: the lamp is
-# lit while Linux runs and nothing checks that the fan runs. hy300.cap=N on the
-# command line (seconds since boot); the host may extend it over the
-# console with `echo N > /run/cap`. When it runs out: park in MaskROM.
-# Under QEMU (desk test) the cap is 60 s so the parking path gets exercised.
-cap=$(sed -n 's/.*hy300\.cap=\([0-9][0-9]*\).*/\1/p' /proc/cmdline)
-[ -n "$cap" ] || cap=240
-# Under the vendor U-Boot nobody is on the USB console to extend it and a park in MaskROM with no
-# host computer attached is just a dark projector: no cap (the temperature limit and the lamp's own
-# 75 C cut-out stay). desk3's hy300.cap=3600 is for the RAM route.
-{ [ "$STOCK" = 1 ] || [ "$WRAP" = 1 ]; } && cap=0
-if grep -q "linux,dummy-virt" /proc/device-tree/compatible 2>/dev/null; then
-	[ "$STOCK" = 1 ] && [ "$cap" = 0 ] || cap=60   # u3stick desk test keeps the stock profile's "no cap"
-	# Desk test of the no-USB path (qemu-smoke.sh QEMU_TEST=fallback). QEMU writes its
-	# -append text to /chosen/bootargs, which the forced command line otherwise ignores.
-	grep -q "hy300.qemutest=fallback" /proc/device-tree/chosen/bootargs 2>/dev/null && cap=300
-	grep -q "hy300.qemutest=stock" /proc/device-tree/chosen/bootargs 2>/dev/null && cap=300
-	grep -q "hy300.qemutest=desktop" /proc/device-tree/chosen/bootargs 2>/dev/null && cap=90
-fi
-echo "$cap" > /run/cap
-if [ "$cap" = 0 ]; then
-	log "session cap 0: none (the SoC temperature limit still applies)"
-else
-	log "session cap ${cap}s (extend with: echo N > /run/cap)"
-fi
-# SoC temperature (v4 tree: tsadc on). On the MaskROM route nothing lights the lamp and
-# nothing runs the fan, so this is what makes a long session safe: every 5 s the reading
-# goes to temp.log, and at the limit (80 C; the host may change it with
-# `echo MILLIDEGREES > /run/tmax`) the board parks itself in MaskROM.
-TZ=/sys/class/thermal/thermal_zone0/temp
+# Heat. The desktop switches the lamp off at 75 C (hy300-desktop-start). If the chip reaches 80 C all the same,
+# everything stops. Linux cannot switch this projector off, and a restart would light the lamp again. But the chip has a
+# mode in which it only waits for a USB cable, with the lamp off and nothing running. A number in a register that
+# survives a restart (0xff010200) chooses that mode, and pulling the plug clears it. The restart has to be sysrq "b":
+# an ordinary one would put another number there first.
+TEMP=/sys/class/thermal/thermal_zone0/temp
 echo 80000 > /run/tmax
-if [ -r "$TZ" ]; then
-	log "SoC temperature $(cat "$TZ" 2>/dev/null) millidegrees C; limit $(cat /run/tmax)"
-else
-	log "no SoC temperature sensor in this tree"
-fi
 (
 	while true; do
 		sleep 5
-		up=$(cut -d. -f1 /proc/uptime)
-		if [ -r "$TZ" ]; then
-			t=$(cat "$TZ" 2>/dev/null)
-			tm=$(cat /run/tmax 2>/dev/null)
-			case "$t" in ''|*[!0-9-]*) t=;; esac
-			case "$tm" in ''|*[!0-9]*) tm=80000;; esac
-			if [ -n "$t" ]; then
-				echo "$up $t" >> "$W/temp.log"
-				# one reading a minute into this boot's log folder on the card
-				if [ $((up % 60)) -lt 5 ]; then
-					p=$(cat /run/plog 2>/dev/null)
-					[ -n "$p" ] && echo "$up $t" >> "${p%.log}.temp"
-				fi
-				if [ "$t" -ge "$tm" ]; then
-					log "SoC at $t millidegrees C, limit $tm: parking in MaskROM"
-					park-maskrom
-					sleep 30
-				fi
-			fi
-		fi
-		c=$(cat /run/cap 2>/dev/null)
-		case "$c" in ''|*[!0-9]*) c=$cap;; esac
-		if [ "$c" -gt 0 ] && [ "$up" -ge "$c" ]; then
-			log "session cap ${c}s reached at ${up}s: parking in MaskROM"
-			park-maskrom
-			sleep 30
-		fi
+		t=$(cat "$TEMP" 2>/dev/null); max=$(cat /run/tmax 2>/dev/null); up=$(cut -d. -f1 /proc/uptime)
+		case "$t" in ''|*[!0-9-]*) continue;; esac
+		case "$max" in ''|*[!0-9]*) max=80000;; esac
+		p=$(cat /run/bootlog 2>/dev/null)
+		[ $((up % 60)) -lt 5 ] && [ -n "$p" ] && echo "$up $t" >> "${p%.log}.temp"        # one a minute
+		[ "$t" -ge "$max" ] || continue
+		log "the chip is at $t thousandths of a degree, the limit is $max: stopping everything"
+		( sync & ); sleep 1
+		devmem 0xff010200 32 0xEF08A53C
+		echo b > /proc/sysrq-trigger
+		sleep 30
 	done
 ) &
 
-cat /proc/cmdline > "$W/cmdline.txt"
-cat /proc/cpuinfo > "$W/cpuinfo.txt"
-cat /proc/meminfo > "$W/meminfo.txt"
-cat /proc/iomem > "$W/iomem.txt"
-zcat /proc/config.gz > "$W/config.txt" 2>/dev/null
-cp /sys/firmware/fdt "$W/received.dtb"
-sha256sum /sys/firmware/fdt | cut -d' ' -f1 > "$W/received.dtb.sha256"
-ls /sys/bus/platform/devices > "$W/platform-devices.txt"
-for d in /sys/bus/platform/drivers/*; do
-	for l in "$d"/*; do
-		[ -L "$l" ] && case "$(basename "$l")" in module|bind|unbind|uevent) ;; *) echo "$(basename "$d") $(basename "$l")";; esac
-	done
-done > "$W/bound-drivers.txt"
-devmem 0xff1e0000 32 > "$W/wdt_cr.txt" 2>&1
-cat /sys/kernel/debug/clk/clk_summary > "$W/clk_summary-start.txt" 2>/dev/null
-memdump 0x08300000 0x20000 > "$W/vendor-region.bin" 2> "$W/vendor-region.err"
-head -c 8 "$W/vendor-region.bin" | od -An -tx1 > "$W/vendor-region.head.txt"
-sha256sum "$W"/*.txt "$W"/*.dtb "$W"/*.bin > "$W/SHA256SUMS" 2>/dev/null
-# Trees that describe the eMMC: mark it read-only the moment it appears. Three triggers:
-# the words "eMMC read-only" in the tree's model string (the Q2707 trees from v2 on);
-# a start by the vendor U-Boot (hy300.boot=stock), because the TXCZ tree's model string does
-# not carry those words; and the TXCZ board's compatible, whatever the profile (the RAM route
-# from MaskROM runs that tree without hy300.boot=stock).
-if grep -q "eMMC read-only" /proc/device-tree/model 2>/dev/null || [ "$STOCK" = 1 ] ||
-	grep -q "hy300,txcz-unit3" /proc/device-tree/compatible 2>/dev/null; then
-	n=0
-	# any mmcblk disk (the TXCZ board's eMMC need not be mmcblk0)
-	while ! ls /sys/block 2>/dev/null | grep -q "^mmcblk[0-9]*$" && [ "$n" -lt 20 ]; do sleep 1; n=$((n + 1)); done
+# --- 1. the internal storage ------------------------------------------------------------------------------------------
+# Read-only from the moment it appears, every part of it. Twice, because partitions can show up later than the disk.
+n=0
+while ! ls /sys/block 2>/dev/null | grep -q "^mmcblk[0-9]*$" && [ "$n" -lt 20 ]; do sleep 1; n=$((n + 1)); done
+sleep 2
+for pass in 1 2; do
+	for b in /sys/class/block/mmcblk*; do [ -e "$b" ] && blockdev --setro "/dev/${b##*/}"; done
 	sleep 2
-	# Two passes, in case partitions or boot areas appear a moment after the disk.
-	for pass in 1 2; do
-		for b in /sys/block/mmcblk*; do
-			[ -e "$b" ] || continue
-			d=$(basename "$b")
-			blockdev --setro "/dev/$d"
-			for p in "$b"/"$d"p*; do [ -e "$p" ] && blockdev --setro "/dev/$(basename "$p")"; done
-		done
-		sleep 2
-	done
-	for d in /dev/mmcblk*; do echo "$d ro=$(blockdev --getro "$d")"; done > "$W/emmc-ro.txt" 2>&1
-	log "eMMC read-only: $(grep -c 'ro=1' "$W/emmc-ro.txt") devices ro=1, $(grep -vc 'ro=1' "$W/emmc-ro.txt") not"
-fi
-mark 0x3003
-log "evidence saved: wdt_cr=$(cat "$W/wdt_cr.txt") bootmode=$(cat "$W/bootmode_reg.txt") vendor-head=$(cat "$W/vendor-region.head.txt")"
-
-G=/sys/kernel/config/usb_gadget/hy300
-mkdir -p "$G"
-# Rockchip vendor ID on purpose: a host computer set up for rkdeveloptool already lets
-# its user open 2207 devices without sudo, so the console can be driven over raw USB
-# without root. 0xfff0 is not a Rockchip mode PID.
-echo 0x2207 > "$G/idVendor"
-echo 0xfff0 > "$G/idProduct"
-echo 0x0100 > "$G/bcdDevice"
-echo 0x0200 > "$G/bcdUSB"
-mkdir -p "$G/strings/0x409"
-echo "hy300-unit2-v1" > "$G/strings/0x409/serialnumber"
-echo "Linux" > "$G/strings/0x409/manufacturer"
-echo "HY300 unit 2 bring-up" > "$G/strings/0x409/product"
-# NCM needs networking in the kernel; /sys/class/net exists exactly when it has it.
-NET=0
-[ -d /sys/class/net ] && NET=1
-mkdir -p "$G/configs/c.1/strings/0x409"
-if [ "$NET" = 1 ]; then
-	echo "acm+ncm" > "$G/configs/c.1/strings/0x409/configuration"
-else
-	echo "acm" > "$G/configs/c.1/strings/0x409/configuration"
-	log "kernel has no networking: ACM console only (no NCM, no httpd)"
-fi
-echo 100 > "$G/configs/c.1/MaxPower"
-mkdir -p "$G/functions/acm.GS0"
-if [ "$NET" = 1 ]; then
-	mkdir -p "$G/functions/ncm.usb0"
-	echo 02:48:59:33:30:02 > "$G/functions/ncm.usb0/dev_addr"
-	echo 02:48:59:33:30:01 > "$G/functions/ncm.usb0/host_addr"
-fi
-ln -s "$G/functions/acm.GS0" "$G/configs/c.1/"
-[ "$NET" = 1 ] && ln -s "$G/functions/ncm.usb0" "$G/configs/c.1/"
-
-HOSTMODE=0
-if [ "$STOCK" = 1 ]; then
-	for r in /sys/class/usb_role/*/role; do [ -e "$r" ] && echo host > "$r"; done
-	HOSTMODE=1
-	UDC=""
-	log "USB socket set to HOST at $(cut -d. -f1 /proc/uptime)s for the stick (role $(cat /sys/class/usb_role/*/role 2>/dev/null))"
-else
-for r in /sys/class/usb_role/*/role; do
-	[ -e "$r" ] && echo device > "$r" && log "usb role $(cat "$r") via $r"
 done
-UDC=$(ls /sys/class/udc 2>/dev/null | head -n 1)
-log "UDC=${UDC:-none}"
-mark 0x3004
-[ -n "$UDC" ] && echo "$UDC" > "$G/UDC"
-mark 0x3005
-fi
+ro=0; rw=0
+for b in /sys/class/block/mmcblk*; do
+	[ -e "$b" ] || continue
+	if [ "$(blockdev --getro "/dev/${b##*/}")" = 1 ]; then ro=$((ro + 1)); else rw=$((rw + 1)); fi
+done
+log "internal storage: $ro parts read-only, $rw not"
 
-# The OTG PHY's GRF words (usb2phy GRF 0xff2c0000; px30 uses the rk3328 table in
-# drivers/phy/rockchip/phy-rockchip-inno-usb2.c): 0x100 bits 15:0 read 0x01d1 while
-# the PHY is held suspended and 0 while it runs; 0x120 bit 9 = B-session valid (the
-# PHY sees 5 V on its VBUS input), bit 6 = ID. Mainline's PHY driver suspends the
-# port 3 s after the gadget starts if it sees no B-session, and nothing wakes it
-# again. If this board's USB-A socket does not route the host's 5 V to that input,
-# the gadget would vanish from the host 3 s after appearing. phy_on undoes that.
-phy() { echo "con0=$(devmem 0xff2c0100 32 2>/dev/null) st=$(devmem 0xff2c0120 32 2>/dev/null)"; }
-phy_on() {
-	case "$(devmem 0xff2c0100 32 2>/dev/null)" in
-		*01D1|*01d1)
-			devmem 0xff2c0100 32 0xffff0000
-			log "usb phy was held suspended: switched on by hand ($(phy))";;
-	esac
-}
-bvalid() {
-	v=$(devmem 0xff2c0120 32 2>/dev/null)
-	case "$v" in
-		0x[0-9A-Fa-f][0-9A-Fa-f][0-9A-Fa-f][0-9A-Fa-f][0-9A-Fa-f][0-9A-Fa-f][0-9A-Fa-f][0-9A-Fa-f]) echo $(( (v >> 9) & 1 ));;
-		*) echo x;;
-	esac
-}
-# Wait up to $1 s for the host computer to configure the gadget; every state the
-# controller passes through is logged once and kept in $seen ("|a|b|").
-seen="|"
-wait_cfg() {
-	t=0
-	while [ "$t" -lt "$1" ]; do
-		st=$(cat "/sys/class/udc/$UDC/state" 2>/dev/null)
-		[ "$st" = configured ] && return 0
-		case "$seen" in
-			*"|$st|"*) ;;
-			*) seen="$seen$st|"; log "udc state '$st' after ${t}s ($(phy))";;
-		esac
-		sleep 1
-		t=$((t + 1))
-	done
-	return 1
-}
-
-# ---- Panel, Debian root and desktop: started now, before the wait for a host computer ----
-# A card boot must reach the desktop by itself: started after the USB wait, with no host
-# computer on the port, the desktop would take over two minutes. The gadget is already bound above,
-# so the USB console comes first whatever happens here.
-
-# Panel bring-up the way the stock U-Boot does it (reset pulse, ID, setup words): without
-# the reset pulse the panel stays dark. Only when the tree describes the panel (v7 on).
-# hy300panel drives the Q2707 board's panel pins (GPIO3 B3/B4/B7/C0), hard-coded. On the TXCZ board
-# those lines are Lcd_power, the rk628 reset and others: run it on the Q2707 trees only.
-MODEL=$(tr -d '\0' < /proc/device-tree/model 2>/dev/null)
-case "$MODEL" in *"HY300 projector (RK3326) bring-up"*) PANEL_TOOL=1;; *) PANEL_TOOL=0; log "panel tool skipped: not a unit 2 tree ($MODEL)";; esac
-# TXCZ board: no SPI init sequence exists; its U-Boot only pulses the panel reset
-# (GPIO3_C6, active low) after enabling the panel. panel-lvds cannot release a reset, so do it here:
-# read-modify-write of GPIO3 (0xff270000: data 0x00, direction 0x04), bit 22 only, before the
-# desktop starts (the lamp GPIO3_B3 and enable GPIO3_C7 are not changing now).
-case "$MODEL" in *"HY300 unit 3"*)
-	if [ -e /proc/device-tree/panel ]; then
-		g3=0xff270000; bit=$((1 << 22))
-		dr0=$(devmem $g3 32); ddr0=$(devmem $((g3 + 4)) 32)
-		devmem $g3 32 $(( dr0 & ~bit )); devmem $((g3 + 4)) 32 $(( ddr0 | bit ))
-		usleep 150000 2>/dev/null || sleep 1
-		devmem $g3 32 $(( $(devmem $g3 32) | bit ))
-		log "unit 3 panel reset pulsed (GPIO3_C6): data $dr0 -> $(devmem $g3 32), direction $ddr0 -> $(devmem $((g3 + 4)) 32)"
-		# Then the panel controller's own set-up, as the board's vendor kernel sends it at every
-		# boot (26 command blocks over GPIO2_A1-A3, controller reset GPIO3_C5). Lamp untouched.
-		if [ -x /bin/u3lcd ]; then
-			u3lcd init > "$W/u3lcd.txt" 2>&1
-			log "unit 3 panel controller: $(grep -E '^sent|^STOP|^after' "$W/u3lcd.txt" | tr '\n' ' ')"
-		fi
-	fi;;
-esac
-if [ "$PANEL_TOOL" = 1 ] && [ -e /proc/device-tree/panel ] && [ -x /bin/hy300panel ]; then
-	hy300panel init > "$W/hy300panel.txt" 2>&1
-	log "panel bring-up: $(grep -E '^panel id|^sent|^STOP' "$W/hy300panel.txt" | tr '\n' ' ')"
-fi
-# A line on the projector's own screen when the kernel has a framebuffer console (card
-# kernel with the v7 tree); harmless otherwise.
-if [ -c /dev/tty1 ]; then
-	printf '\n\n  HY300 projector: Linux %s\n  %s\n  Starting the desktop...\n\n' \
-		"$(uname -r)" "$(cat /proc/device-tree/model 2>/dev/null | tr -d '\0')" > /dev/tty1 2>/dev/null
-	log "banner written to tty1"
-fi
-
-# ---- misc boot message (vendor U-Boot): "boot-recovery" = this Linux, empty = Android ----
-misc_dev() {
-	for p in /sys/class/block/mmcblk*p*; do
-		grep -qx "PARTNAME=misc" "$p/uevent" 2>/dev/null || continue
-		case "$(readlink -f "$p/../device")" in *ff390000*) echo "/dev/$(basename "$p")"; return 0;; esac
-	done
-	return 1
-}
-part_dev() {   # $1 = GPT partition name on the eMMC (ff390000)
+part() {   # the name of a partition on the internal storage (its controller is at ff390000) -> its device
 	for p in /sys/class/block/mmcblk*p*; do
 		grep -qx "PARTNAME=$1" "$p/uevent" 2>/dev/null || continue
-		case "$(readlink -f "$p/../device")" in *ff390000*) echo "/dev/$(basename "$p")"; return 0;; esac
+		case "$(readlink -f "$p/../device")" in *ff390000*) echo "/dev/${p##*/}"; return 0;; esac
 	done
 	return 1
 }
-# A message for the owner, under what is on the wall already.
-wall() { [ -c /dev/tty1 ] && printf '  %s\n' "$@" > /dev/tty1 2>/dev/null; return 0; }
-# Started from the stick, with Linux not installed: Android's own recovery goes back into its partition, in the
-# background and from memory (hy300-give-back says why). /run/recovery says how far it is: busy, android or linux.
-# The desktop's scripts look at that file too.
+
+# The boot message is the first 32 bytes of the `misc` partition. With "boot-recovery" in it, the bootloader starts
+# what is in `recovery` at every power-on: this Linux, if it is installed. Empty means Android.
+boot_message() { dd if="$1" bs=32 count=1 2>/dev/null | tr -d '\0'; }
+set_boot_message() {   # boot-recovery, or nothing to clear it
+	m=$(part misc) || { log "no misc partition: boot message unchanged"; return 1; }
+	d=${m%p*}
+	[ "$(boot_message "$m")" = "$1" ] && { log "boot message is '$1' already"; return 0; }
+	# All 32 bytes are written, the text and then zeros. They are put together in a file first: dd writes nothing at
+	# all when it is handed an empty text, and the old message would stay.
+	head -c 32 /dev/zero > /run/message
+	printf '%s' "$1" | dd of=/run/message conv=notrunc 2>/dev/null
+	blockdev --setrw "$d"; blockdev --setrw "$m"
+	dd if=/run/message of="$m" bs=32 count=1 conv=notrunc,fsync 2>/dev/null
+	sync
+	blockdev --setro "$m"
+	[ "$ROOT_INSIDE" = 1 ] || blockdev --setro "$d"             # (that would also stop a Linux that runs from there)
+	echo 3 > /proc/sys/vm/drop_caches 2>/dev/null               # read it back from the storage, not from memory
+	now=$(boot_message "$m")
+	[ "$now" = "$1" ] && { log "boot message now '$now'"; return 0; }
+	log "boot message NOT changed: it is '$now' and should be '$1'"
+	return 1
+}
+
+# Android's own recovery goes back into its partition while the desktop starts. /run/recovery says how far that is:
+# busy, android (done) or linux (not done). The desktop's scripts look at it too. If Linux is installed, `recovery`
+# has to keep holding Linux.
 give_back() {   # DEVICE...: where the stick's small partition may be
-	[ "$STOCK" = 1 ] && [ "$NOBCB" = 1 ] && [ "$WRAP" = 0 ] && [ "$INSTALLED" = 0 ] || return 0
+	[ "$INSTALLED" = 0 ] || return 0
 	echo busy > /run/recovery
 	( /bin/hy300-give-back /run/recovery "$@" 2>&1 | while read -r l; do log "recovery: $l"; done ) &
 }
-# After a write the whole eMMC goes back to read-only, except when Linux's own root filesystem is
-# on it (installed to the internal storage): read-only on the disk write-protects every partition,
-# that root included.
-EMMC_ROOT=0
-emmc_disk_ro() { [ "$EMMC_ROOT" = 1 ] || blockdev --setro "$1"; }
-bcb_set() {   # $1 = boot-recovery, or empty to clear. Writes the 32-byte command field only.
-	m=$(part_dev misc) || { log "no misc partition on the eMMC: boot message unchanged"; return 1; }
-	d=${m%p*}
-	# No write at all when misc already says it (an empty message stays unwritten), and
-	# under hy300.nobcb=1 never "boot-recovery" (Android stays the default).
-	cur=$(dd if="$m" bs=32 count=1 2>/dev/null | tr -d '\0')
-	[ "$cur" = "$1" ] && { log "misc boot message already '$cur' ($m): not written"; return 0; }
-	[ "$NOBCB" = 1 ] && [ -n "$1" ] && { log "hy300.nobcb=1: misc NOT set to '$1' (stays '$cur')"; return 1; }
-	# The field is written as a whole 32-byte block: the text, then zeros. The block is made in a
-	# file first, because an empty text piped straight into dd writes nothing at all, and a clear
-	# would then leave the old message in place (that is how a projector stays in recovery).
-	head -c 32 /dev/zero > /run/bcb.bin
-	printf '%s' "$1" | dd of=/run/bcb.bin conv=notrunc 2>/dev/null
-	blockdev --setrw "$d"; blockdev --setrw "$m"
-	dd if=/run/bcb.bin of="$m" bs=32 count=1 conv=notrunc,fsync 2>/dev/null
-	sync
-	blockdev --setro "$m"; emmc_disk_ro "$d"
-	# read it back from the eMMC, not from the cache, and say so if it did not take
-	echo 3 > /proc/sys/vm/drop_caches 2>/dev/null
-	now=$(dd if="$m" bs=32 count=1 2>/dev/null | tr -d '\0')
-	if [ "$now" = "$1" ]; then
-		log "misc boot message now '$now' ($m)"
-	else
-		log "misc boot message NOT changed: still '$now', wanted '$1' ($m)"
-		return 1
-	fi
-}
 back_to_android() {
 	log "back to Android: $1"
-	bcb_set ""
-	# Not before Android has its own recovery back. If this start did not get as far as trying, try now with any stick.
-	if [ "$STOCK" = 1 ] && [ "$NOBCB" = 1 ] && [ "$WRAP" = 0 ] && [ "$INSTALLED" = 0 ]; then
+	set_boot_message ""
+	if [ "$INSTALLED" = 0 ]; then
+		# Not before Android has its own recovery back. If this start did not get as far as trying, try now with any stick.
 		[ -e /run/recovery ] || give_back /dev/sd[a-z]1
 		t=0
 		while [ "$(cat /run/recovery 2>/dev/null)" = busy ] && [ "$t" -lt 180 ]; do
@@ -431,475 +147,173 @@ back_to_android() {
 		done
 		if [ "$(cat /run/recovery 2>/dev/null)" != android ]; then
 			log "recovery is not Android's own: Android has to repair it, and no stick may go in while it does"
-			wall "" "Let Android run for TEN MINUTES before you plug in this stick or another one." "(It repairs its recovery software in that time. A restart in the middle could leave" "a projector that does not start.)"
+			wall "" "Let Android run for TEN MINUTES before you plug in this stick or another one." \
+				"(It repairs its recovery software in that time. A restart in the middle could leave" \
+				"a projector that does not start.)"
 			sleep 20
 		fi
 	fi
-	p=$(cat /run/plog 2>/dev/null); [ -n "$p" ] && dmesg > "${p%.log}.dmesg"
-	sync; sleep 5
+	keep_dmesg; sync; sleep 5
 	echo b > /proc/sysrq-trigger
+	while true; do sleep 60; done           # (the restart does not take that long)
 }
 
-# Debian root filesystem on the SD card's "userdata" partition (label hy300root, written by
-# a card writer). Mounted read-write (the SD card and that partition only; the eMMC stays
-# read-only), then the desktop starts inside it by chroot. This init stays PID 1, so the USB
-# console, watchdog, session cap, temperature limit and fan are unchanged.
+# --- 2. the USB socket and the panel ----------------------------------------------------------------------------------
+# The socket can be either end of a USB cable. Here it is the computer's end, for the stick, a hub, a keyboard.
+for r in /sys/class/usb_role/*/role; do [ -e "$r" ] && echo host > "$r"; done
+log "USB socket: $(cat /sys/class/usb_role/*/role 2>/dev/null)"
+
+# The panel stays dark until its reset line has been pulled low and let go (GPIO3_C6: bit 22 of 0xff270000, and of the
+# register after it for the direction) and its controller has been sent its settings, at every start. The kernel's panel
+# driver does neither. The lamp is not touched.
+if grep -q "hy300,txcz" /proc/device-tree/compatible 2>/dev/null; then
+	level=0xff270000; direction=0xff270004; bit=$((1 << 22))
+	devmem $level 32 $(( $(devmem $level 32) & ~bit ))
+	devmem $direction 32 $(( $(devmem $direction 32) | bit ))
+	usleep 150000
+	devmem $level 32 $(( $(devmem $level 32) | bit ))
+	txcz-panel init > /run/txcz-panel.txt 2>&1
+	log "panel: $(grep -E '^sent|^STOP|^after' /run/txcz-panel.txt | tr '\n' ' ')"
+fi
+wall "" "" "Linux $(uname -r) on the HY300 projector" ""
+
+# --- 3. the Linux system ----------------------------------------------------------------------------------------------
+[ -f /desk-test ] && . /desk-test           # only ever there in linux/qemu-smoke.sh, to stand in for a stick
 R=/mnt/root
-ROOT_OK=0
-DESKTOP=0
-ROOTDEV=""
+ROOT_INSIDE=0
 INSTALLED=0
-find_rootdev() {
-	for p in /sys/class/block/mmcblk*p*; do
-		[ -e "$p/uevent" ] || continue
-		grep -qx "PARTNAME=userdata" "$p/uevent" || continue
-		case "$(readlink -f "$p/../device")" in *ff370000.mmc*) ROOTDEV=/dev/$(basename "$p");; esac
-	done
-}
-LABEL=hy300root
-if [ "$STOCK" = 1 ]; then
-	# the root is on the USB stick, either (1) an ext4 partition labelled HY300LINUX, or (2) the
-	# simple stick: a plain FAT32 stick holding hy300-linux/root.ext4 (an ext4 image labelled
-	# HY300LINUX, < 4 GiB), loop-mounted, so making the stick is just copying files.
-	# Give the stick time to enumerate.
-	LABEL=HY300LINUX
-	STICKDIR=/mnt/stick
-	# Installed to the internal storage: an ext4 filesystem labelled HY300INT on the eMMC's userdata
-	# partition (made by hy300-install in the Debian tree). The boot message in misc is then ours
-	# and stays set, so every power-on starts this Linux. A stick, if one is in, is still used
-	# first: that is the way in when the internal system does not start.
-	INT=$(findfs LABEL=HY300INT 2>/dev/null)
-	[ -n "$INT" ] && [ "$INT" = "$(part_dev userdata)" ] && INSTALLED=1
-	if [ "$INSTALLED" = 1 ]; then
-		NOBCB=0
-		log "Linux is installed on the internal storage ($INT): the boot message in misc is kept"
-	# Otherwise a boot message left in misc by anyone else (an AOSP `reboot recovery`) is cleared
-	# first, before anything can hang, so the next power-on is Android whatever happens here.
-	elif [ "$NOBCB" = 1 ] && m=$(part_dev misc) && [ -n "$(dd if="$m" bs=32 count=1 2>/dev/null | tr -d '\0')" ]; then
-		bcb_set ""
-	fi
-	# When Linux was put into `recovery` over the USB cable, the projector's one USB socket holds
-	# that cable until the restart, so the stick goes in after it. Wait up to
-	# hy300.stickwait=N s (default 90) and say so on the wall: the lamp is lit for the prompt only
-	# when the fan line is driven on and the SoC is under 75 C (the same rule as hy300-desktop-start).
-	SW=$(sed -n 's/.*hy300\.stickwait=\([0-9][0-9]*\).*/\1/p' /proc/cmdline)
-	# 90 s is enough: the package route has the stick in already, and swapping the host's
-	# cable for the stick by hand takes under a minute. hy300.stickwait=N overrides.
-	[ -n "$SW" ] || SW=90
-	# The Q2707 board's SD-card boot (WRAP): the card is always there with its own root, so only look for
-	# the stick briefly, then fall back to the card (below).
-	[ "$WRAP" = 1 ] && [ "$SW" = 90 ] && SW=30
-	# Installed: a stick that is in shows up within seconds; do not hold the start up for longer.
-	[ "$INSTALLED" = 1 ] && [ "$SW" = 90 ] && SW=10
-	grep -q "linux,dummy-virt" /proc/device-tree/compatible 2>/dev/null && SW=15   # QEMU desk test (u3stick)
-	if [ "$WRAP" = 1 ]; then
-		PROMPT='\n  HY300: Linux started from the SD card. Looking for the USB stick (HY300LINUX): %s s left,\n  then the card'"'"'s own Linux.\n'
-	elif [ "$INSTALLED" = 1 ]; then
-		PROMPT='\n  HY300: starting Linux from the internal storage (a USB stick with HY300LINUX is used first: %s s).\n'
-	else
-		PROMPT='\n  HY300: looking for the USB stick. Leave it in. (%s s, then back to Android)\n'
-	fi
-	if [ -e /sys/class/backlight/lamp/bl_power ] && grep -E '\|fan +\) out hi' /sys/kernel/debug/gpio > /dev/null 2>&1; then
-		t=$(cat /sys/class/thermal/thermal_zone0/temp 2>/dev/null)
-		case "$t" in ''|*[!0-9]*) t=99999;; esac
-		[ "$t" -lt 75000 ] && echo 0 > /sys/class/backlight/lamp/bl_power && log "lamp on for the stick prompt (fan line on, SoC $t)"
-	else
-		log "lamp left off for the stick prompt (no lamp device or fan line not on)"
-	fi
-	n=0
-	while [ "$n" -lt "$SW" ]; do
-		ROOTDEV=$(findfs LABEL=HY300LINUX 2>/dev/null)
-		[ -n "$ROOTDEV" ] && break
-		[ $((n % 10)) = 0 ] && [ -c /dev/tty1 ] &&
-			printf "$PROMPT" $((SW - n)) > /dev/tty1 2>/dev/null
-		for dev in /dev/sd[a-z][0-9]* /dev/sd[a-z]; do
-			[ -b "$dev" ] || continue
-			mkdir -p "$STICKDIR"
-			mount -t vfat -o rw,noatime "$dev" "$STICKDIR" 2>/dev/null || continue
-			if [ -f "$STICKDIR/hy300-linux/root.ext4" ] && ROOTDEV=$(losetup -f) &&
-				losetup "$ROOTDEV" "$STICKDIR/hy300-linux/root.ext4"; then
-				log "root image hy300-linux/root.ext4 on $dev (FAT stick), as $ROOTDEV"
-				break 2
-			fi
-			ROOTDEV=""
-			umount "$STICKDIR"
-		done
-		sleep 1; n=$((n + 1))
-	done
-	log "USB stick root (label HY300LINUX): ${ROOTDEV:-not found} after ${n}s; block devices: $(ls /sys/class/block | tr '\n' ' ')"
-	case "$ROOTDEV" in /dev/sd*[0-9]) give_back "${ROOTDEV%[0-9]*}1";; esac
-	# Installed: no stick -> the root on the internal storage
-	if [ -z "$ROOTDEV" ] && [ "$INSTALLED" = 1 ]; then
-		ROOTDEV=$INT; LABEL=HY300INT; EMMC_ROOT=1
-		log "no USB stick: Linux on the internal storage ($INT, label HY300INT)"
-	fi
-	# WRAP (the Q2707 board's SD card): no stick -> the Debian root on the card's userdata partition
-	if [ -z "$ROOTDEV" ] && [ "$WRAP" = 1 ]; then
-		find_rootdev
-		if [ -n "$ROOTDEV" ]; then
-			LABEL=hy300root
-			log "no USB stick: the SD card's own root $ROOTDEV (label hy300root)"
-		fi
-	fi
+INT=$(findfs LABEL=HY300INT 2>/dev/null)
+if [ -n "$INT" ] && [ "$INT" = "$(part userdata)" ]; then
+	INSTALLED=1
+	log "Linux is installed on the internal storage ($INT)"
 else
-find_rootdev
+	# A boot message that somebody else left (Android's "reboot recovery" does that) goes first, before anything here
+	# can hang, so that the next power-on is Android whatever happens.
+	set_boot_message ""
 fi
-# This runs seconds into the boot, so do not lose a race with the card: when the SD
-# controller exists (card kernels, v6 tree and later) and no "userdata" partition is there yet,
-# look again for up to 15 s. Without the controller (USB-loaded v1..v5 kernels, QEMU) no wait.
-if [ -z "$ROOTDEV" ] && [ -d /sys/devices/platform/ff370000.mmc ] || [ -z "$ROOTDEV" ] && [ -d /sys/bus/platform/devices/ff370000.mmc ]; then
-	n=0
-	while [ -z "$ROOTDEV" ] && [ "$n" -lt 15 ]; do sleep 1; n=$((n + 1)); find_rootdev; done
-	log "SD card's userdata partition: ${ROOTDEV:-not there} after waiting ${n}s"
-fi
-# Desk test of the desktop path (qemu-smoke.sh QEMU_TEST=desktop; QEMU's machine only, never the
-# projector): a stand-in Debian tree in RAM whose "desktop" is a process named Xorg, with a
-# one-boot usb-port file, so everything from here to "desktop up" runs without an SD card.
-QTDESK=0
-if grep -q "linux,dummy-virt" /proc/device-tree/compatible 2>/dev/null &&
-	grep -q "hy300.qemutest=desktop" /proc/device-tree/chosen/bootargs 2>/dev/null; then
-	QTDESK=1
-	mkdir -p "$R" && mount -t tmpfs tmpfs "$R"
-	mkdir -p "$R/proc" "$R/sys" "$R/dev/pts" "$R/run" "$R/tmp" "$R/etc/hy300" "$R/usr/local/sbin" "$R/bin"
-	cp /bin/busybox "$R/bin/busybox"; ln -s busybox "$R/bin/sh"; ln -s busybox "$R/bin/sleep"
-	printf '#!/bin/sh\n/bin/sleep 100000\n' > "$R/bin/Xorg"   # no exec: the process must stay named Xorg
-	printf '#!/bin/sh\nexec /bin/Xorg\n' > "$R/usr/local/sbin/hy300-desktop-start"
-	chmod +x "$R/bin/Xorg" "$R/usr/local/sbin/hy300-desktop-start"
-	echo "qemu-test" > "$R/etc/debian_version"; : > "$R/etc/hy300/desktop"
-	echo device > "$R/etc/hy300/usb-port.once"
-	ROOTDEV=qemu-test-tree
-fi
-if [ "$QTDESK" = 1 ] || { [ -n "$ROOTDEV" ] && [ "$(dd if="$ROOTDEV" bs=1 skip=1080 count=2 2>/dev/null | od -An -tx1 | tr -d ' ')" = 53ef ] &&
-	[ "$(dd if="$ROOTDEV" bs=1 skip=1144 count=${#LABEL} 2>/dev/null)" = "$LABEL" ]; }; then
-	disk=${ROOTDEV%p*}
-	[ "$QTDESK" = 1 ] || { blockdev --setrw "$disk"; blockdev --setrw "$ROOTDEV"; }
-	mkdir -p "$R"
-	# People pull the stick out, or switch off at the wall, as soon as they are done. Linux would keep what they just
-	# saved in memory for about 40 s; with these three settings it is on the stick after about 5.
-	echo 200 > /proc/sys/vm/dirty_expire_centisecs; echo 100 > /proc/sys/vm/dirty_writeback_centisecs
-	if [ "$QTDESK" = 1 ] || mount -t ext4 -o rw,noatime,commit=3 "$ROOTDEV" "$R"; then
-		ROOT_OK=1
-		mount -t proc proc "$R/proc"; mount -t sysfs sysfs "$R/sys"
-		mount -o bind /dev "$R/dev"; mount -o bind /dev/pts "$R/dev/pts"
-		# the FAT stick (stock profile) inside the Debian tree, for "Uninstall Linux" and the logs
-		grep -q " $STICKDIR " /proc/mounts && mkdir -p "$R/mnt/stick" && mount -o bind "$STICKDIR" "$R/mnt/stick"
-		[ "$QTDESK" = 1 ] || { mount -t tmpfs tmpfs "$R/run"; mount -t tmpfs tmpfs "$R/tmp"; }
-		# Every boot's log on the card: /var/log/hy300/boots/boot-NNNN.log (+ .temp, .dmesg),
-		# the last 30 boots kept, last.log = this one. RAM logs die with a reset; these do not.
-		B="$R/var/log/hy300/boots"
-		mkdir -p "$B"
-		n=$(cat "$B/counter" 2>/dev/null)
-		case "$n" in ''|*[!0-9]*) n=0;; esac
-		n=$((n + 1))
-		echo "$n" > "$B/counter"
-		bn=boot-$(printf %04d "$n")
-		cp "$W/init.log" "$B/$bn.log"
-		echo "$B/$bn.log" > /run/plog
-		ln -sf "$bn.log" "$B/last.log"
-		[ "$n" -gt 30 ] && rm -f "$B/boot-$(printf %04d $((n - 30)))".*
-		sync
-		log "Debian root mounted from $ROOTDEV ($(cut -d' ' -f1 "$R/etc/debian_version" 2>/dev/null)); this boot's log: /var/log/hy300/boots/$bn.log"
-		# The root is on a USB stick (stock profile) and the stick is pulled out: restart at once
-		# (recovery route: Android; WRAP: the SD card's Linux). Nothing can be synced to a stick that is gone.
-		if [ "$STOCK" = 1 ]; then
-			case "$ROOTDEV" in /dev/sd*)
-				rb=$(basename "$ROOTDEV")
-				( while [ -e "/sys/class/block/$rb" ]; do sleep 1; done
-				  log "USB stick with the root ($ROOTDEV) removed: restarting"
-				  [ -c /dev/tty1 ] && printf '\033c\n  HY300: USB stick removed. Restarting.\n' > /dev/tty1 2>/dev/null
-				  echo b > /proc/sysrq-trigger ) &
-				log "watching $ROOTDEV: pulling the stick restarts the projector";;
-			esac
-		fi
-	else
-		log "Debian root on $ROOTDEV did not mount"
-		EMMC_ROOT=0
-		blockdev --setro "$ROOTDEV"; blockdev --setro "$disk"
-		case "$ROOTDEV" in
-		/dev/sd*) WHY="  HY300: the Linux part of the USB stick cannot be read.\n  Take the stick out, then switch off and on at the mains: the installed Linux starts.\n\n";;
-		*) WHY="  HY300: Linux on the internal storage did not start.\n  Put the HY300 USB stick in, then switch off and on at the mains.\n\n";;
-		esac
-		[ "$INSTALLED" = 1 ] && [ -c /dev/tty1 ] && { printf "\033c\n$WHY"
-			tail -n 20 "$W/init.log"; } > /dev/tty1 2>/dev/null
-		if [ "$STOCK" = 1 ] && [ "$NOBCB" = 1 ] && [ "$WRAP" = 0 ]; then
-			[ -c /dev/tty1 ] && printf '\033c\n  HY300: the Linux part of the stick cannot be read. Going back to Android.\n  The stick has to be written again.\n' > /dev/tty1 2>/dev/null
-			back_to_android "the root filesystem on $ROOTDEV did not mount"
-		fi
-	fi
+
+# The lamp, so that somebody can read what is on the wall. Only while the fan runs and the chip is cool, the same
+# rule as on the desktop.
+LAMP=/sys/class/backlight/lamp/bl_power
+if [ -e "$LAMP" ] && grep -E '\|fan +\) out hi' /sys/kernel/debug/gpio > /dev/null 2>&1; then
+	t=$(cat "$TEMP" 2>/dev/null); case "$t" in ''|*[!0-9]*) t=99999;; esac
+	[ "$t" -lt 75000 ] && echo 0 > "$LAMP" && log "lamp on"
 else
-	log "no Debian root (ext4 labelled $LABEL): no desktop"
-	# No stick must mean Android: on the recovery route, restart into Android now (misc stays
-	# empty, and the package on a stick disarms itself before it restarts, so no loop). Only under
-	# WRAP (the Q2707 board's SD card: there is no Android to go back to) stay and put the reason
-	# on the wall (a photo is the only log of a stick-less boot).
-	if [ "$STOCK" = 1 ] && [ "$NOBCB" = 1 ] && [ "$WRAP" = 0 ]; then
-		[ -c /dev/tty1 ] && printf '\033c\n  HY300: no USB stick with Linux on it. Going back to Android.\n' > /dev/tty1 2>/dev/null
-		back_to_android "no root filesystem on a USB stick (label HY300LINUX) after ${SW}s"
-	elif [ "$STOCK" = 1 ] && [ "$NOBCB" = 1 ]; then
-		log "no root filesystem on a USB stick (label HY300LINUX): staying, log on the wall; mains off/on = Android"
-		[ -c /dev/tty1 ] && { printf '\033c\n  HY300: no USB stick root found. Switch off at the mains: next start is Android.\n\n'
-			tail -n 25 "$W/init.log"; ls /sys/class/block | tr '\n' ' '; echo; } > /dev/tty1 2>/dev/null
-	elif [ "$STOCK" = 1 ]; then
-		back_to_android "no root filesystem on a USB stick (label HY300LINUX)"
-	fi
+	log "lamp left off: no lamp here, or the fan is not running"
 fi
 
-# The USB port's role, set on the card (Debian tree): /etc/hy300/usb-port = auto (default:
-# device, then host if no host computer configured the console in 75 s), device (never
-# host), host (host at once). /etc/hy300/usb-port.once overrides it for one boot and is
-# removed as it is read, so a test of host mode cannot lock the host computer out for good.
-USBPORT=auto
-if [ "$ROOT_OK" = 1 ]; then
-	if [ -f "$R/etc/hy300/usb-port.once" ]; then
-		USBPORT=$(tr -d ' \t\n' < "$R/etc/hy300/usb-port.once")
-		rm -f "$R/etc/hy300/usb-port.once"
-		sync
-		log "usb-port '$USBPORT' for this boot only (usb-port.once read and removed)"
-	elif [ -f "$R/etc/hy300/usb-port" ]; then
-		USBPORT=$(tr -d ' \t\n' < "$R/etc/hy300/usb-port")
-	fi
-fi
-case "$USBPORT" in auto|device|host) ;; *) log "usb-port '$USBPORT' not understood: using auto"; USBPORT=auto;; esac
-[ "$STOCK" = 1 ] && USBPORT=host
-log "usb port mode: $USBPORT"
-
-if [ "$ROOT_OK" = 1 ] && [ -e "$R/etc/hy300/desktop" ]; then
-	( chroot "$R" /usr/local/sbin/hy300-desktop-start > "$W/desktop.log" 2>&1 & )
-	DESKTOP=1
-	log "desktop starting (log in the Debian tree: /var/log/hy300/)"
-	# Once the desktop has stayed up for 20 s, this card image is known to boot: from then on
-	# a reset (watchdog, panic, rebootto loader) starts it again from the card, as the
-	# console being configured does below. Until then a reset lands in MaskROM.
-	(
-		t=0
-		while [ "$t" -lt 300 ]; do
-			if pidof Xorg weston > /dev/null 2>&1; then
-				sleep 20
-				if pidof Xorg weston > /dev/null 2>&1; then
-					touch /run/desktop-up
-					if [ "$STOCK" = 1 ]; then
-						log "desktop up (pids $(pidof Xorg weston))"
-						if [ "$(cat "$R/etc/hy300/stay-in-linux" 2>/dev/null)" != no ]; then
-							bcb_set boot-recovery && log "misc boot message set: the next power-on starts this Linux again (Android: the 'Restart into Android' menu entry)"
-						else
-							log "desktop up (pids $(pidof Xorg weston)); stay-in-linux = no: misc left empty, the next power-on is Android"
-						fi
-					elif [ "$WRAP" = 1 ]; then
-					log "desktop up (pids $(pidof Xorg weston)): standalone (WRAP), boot-mode register left alone"
-					else
-					devmem 0xff010200 32 0x5242C301
-					log "desktop up (pids $(pidof Xorg weston)): boot-mode register set to Loader, a reset restarts from the card: now $(devmem 0xff010200 32)"
-					fi
-					p=$(cat /run/plog 2>/dev/null)
-					[ -n "$p" ] && dmesg > "${p%.log}.dmesg" && sync
-					[ -n "$p" ] && log "card log check: $(wc -l < "$p") lines in $(basename "$p"), usb-port.once gone: $([ -e "$R/etc/hy300/usb-port.once" ] && echo no || echo yes)"
-					exit 0
-				fi
-			fi
-			sleep 2
-			t=$((t + 2))
-		done
-		log "no desktop process 300 s after the start: boot-mode register left as it was ($(devmem 0xff010200 32))"
-		p=$(cat /run/plog 2>/dev/null)
-		[ -n "$p" ] && dmesg > "${p%.log}.dmesg" && sync
-		# Installed to the internal storage: Android is not a way out by itself (its data area holds
-		# this Linux), so stay up: ssh may still work, and the stick is the way in.
-		if [ "$STOCK" = 1 ] && [ "$INSTALLED" = 1 ]; then
-			log "no desktop 300 s after the start; installed, so staying up (HY300 stick + mains off/on to get in)"
-		elif [ "$STOCK" = 1 ]; then
-			back_to_android "no desktop 300 s after the start"
-		fi
-	) &
-fi
-
-# ---- The USB port ----
-usb_host_capable() {
-	[ -d /sys/bus/usb/drivers/hub ] && grep -q "eMMC read-only" /proc/device-tree/model 2>/dev/null &&
-		tr -d '\0' < /proc/device-tree/usb@ff300000/dr_mode 2>/dev/null | grep -qx otg
-}
-# USB host mode (v9 tree, card kernel with USB host): the port becomes a host for a
-# hub, keyboard, mouse and USB Ethernet. The way back is the host computer's cable at the next
-# power-on (usb-port auto), or usb-port.once.
-to_host() {
-	log "switching the USB port to HOST ($1); syncing the log first"
-	sync
-	[ -n "${PHYLOOP:-}" ] && kill "$PHYLOOP" 2>/dev/null
-	echo "" > "$G/UDC" 2>/dev/null
-	for r in /sys/class/usb_role/*/role; do [ -e "$r" ] && echo host > "$r"; done
-	HOSTMODE=1
-	log "USB port is HOST at $(cut -d. -f1 /proc/uptime)s (role $(cat /sys/class/usb_role/*/role 2>/dev/null))"
-}
-
-st=none
-if [ "$USBPORT" = host ] && [ "$STOCK" != 1 ]; then
-	if usb_host_capable; then
-		to_host "usb-port host"
-	else
-		log "usb-port host asked, but this kernel or tree cannot do USB host: staying a USB device"
-		USBPORT=device
-	fi
-fi
-if [ -n "$UDC" ] && [ "$HOSTMODE" = 0 ]; then
-	log "usb phy at bind: $(phy)"
-	# From 10 s after the bind (the PHY driver's own start-up and charger check are
-	# over by then), keep the PHY switched on for the rest of the session.
-	( sleep 10; while true; do phy_on; sleep 2; done ) &
-	PHYLOOP=$!
-	if ! wait_cfg 45; then
-		phy_on
-		echo "" > "$G/UDC"
-		sleep 1
-		echo "$UDC" > "$G/UDC"
-		log "not configured after 45 s: gadget re-bound ($(phy))"
-		wait_cfg 30
-	fi
-	st=$(cat "/sys/class/udc/$UDC/state" 2>/dev/null)
-fi
-log "udc state now: ${st:-none}; states seen: $seen"
-if [ "$st" != configured ] && [ "$HOSTMODE" = 0 ] && [ "$USBPORT" = auto ] && usb_host_capable; then
-	to_host "no host computer configured the console by $(cut -d. -f1 /proc/uptime)s"
-fi
-if [ "$st" != configured ] && [ "$HOSTMODE" = 0 ] && [ "$DESKTOP" = 1 ]; then
-	# The gadget stays bound and the PHY stays on: a host computer plugged in later still
-	# gets the console.
-	log "no host computer on USB: staying up for the desktop (the console appears if one is plugged in later)"
-elif [ "$st" != configured ] && [ "$HOSTMODE" = 0 ]; then
-	# Say why by when the board comes back in MaskROM: the host computer times the return
-	# from the kick (session.sh decodes it). Reboot at 100 + 20 * code s after boot:
-	#   1 (120 s) no UDC: the USB controller driver never registered
-	#   2 (140 s) the host never saw us, and the PHY saw no 5 V (B-session off)
-	#   3 (160 s) the host never saw us, though the PHY saw 5 V
-	#   4 (180 s) the host reset or addressed us, but never configured us
-	#   5 (200 s) anything else
-	code=5
-	if [ -z "$UDC" ]; then
-		code=1
-	else
-		case "$seen" in
-			*"|default|"*|*"|addressed|"*) code=4;;
-			"|"|"|not attached|") if [ "$(bvalid)" = 1 ]; then code=3; else code=2; fi;;
-		esac
-	fi
-	cat /sys/kernel/debug/devices_deferred > "$W/devices_deferred.txt" 2>&1
-	mark $(( 0x3020 + code ))
-	at=$((100 + 20 * code))
-	log "gadget not configured (code $code): parking in MaskROM at ${at}s after boot"
-	while [ "$(cut -d. -f1 /proc/uptime)" -lt "$at" ]; do sleep 1; done
-	# MaskROM, not Loader: from a card, Loader would start the same image again.
-	park-maskrom
-	sleep 5
-fi
-
-# The console works: from here a reset (rebootto loader, panic, watchdog) starts the same
-# boot again (a board booting from a card: from the card; one with a vendor U-Boot: its Loader mode).
-if [ "$st" = configured ] && [ "$WRAP" = 1 ]; then
-	log "console configured; boot-mode register left alone (WRAP: a reset is a normal start)"
-elif [ "$st" = configured ]; then
-	devmem 0xff010200 32 0x5242C301
-	log "console configured: boot-mode register preset to Loader: now $(devmem 0xff010200 32)"
-fi
-
-mark 0x3006
-if [ "$HOSTMODE" = 1 ]; then
-	# USB Ethernet: the first network interface whose device sits on the USB host bus (the
-	# gadget's own usb0 has a gadget parent and is skipped), then DHCP from the house router.
-	ifconfig lo 127.0.0.1 up 2>/dev/null
-	IF=""
-	n=0
-	while [ -z "$IF" ] && [ "$n" -lt 40 ]; do
-		for i in /sys/class/net/*; do
-			case "$(readlink -f "$i/device" 2>/dev/null)" in */usb[0-9]*/[0-9]*-[0-9]*) IF=${i##*/}; break;; esac
-		done
-		[ -n "$IF" ] || { sleep 1; n=$((n + 1)); }
-	done
-	if [ -n "$IF" ]; then
-		log "USB Ethernet: $IF ($(cat /sys/class/net/$IF/address)); asking the network for an address"
-		udhcpc -i "$IF" -b -t 8 -T 3 -s /bin/hy300-udhcpc -x hostname:hy300 >> "$W/udhcpc.log" 2>&1
-	else
-		log "host mode: no USB network interface appeared in 40 s (keyboard and mouse still work)"
-	fi
-	log "host mode: USB devices now: $(ls /sys/bus/usb/devices 2>/dev/null | tr '\n' ' ')"
-elif [ "$NET" = 1 ]; then
-	ifconfig lo 127.0.0.1 up 2>/dev/null       # the Debian tree's services need loopback
-	ifconfig usb0 up 2>/dev/null
-	ip addr add 10.55.0.2/24 dev usb0 2>/dev/null
-	# DHCP for the host's side of the link: without it the host's NetworkManager
-	# gives up after its DHCP timeout and drops even the link-local address, and the host's
-	# user may not add a fixed profile. One lease, 10.55.0.1, and no router or DNS option, so
-	# the host's own internet route is never touched.
-	printf 'start 10.55.0.1\nend 10.55.0.1\ninterface usb0\nmax_leases 1\nlease_file /run/udhcpd.leases\nopt subnet 255.255.255.0\nopt lease 86400\n' > /run/udhcpd.conf
-	touch /run/udhcpd.leases
-	udhcpd /run/udhcpd.conf && log "udhcpd on usb0: offers the laptop 10.55.0.1/24, no gateway, no DNS"
-	ip -6 addr show dev usb0 > "$W/usb0-addr.txt" 2>&1
-	httpd -p 80 -h "$W"
-	log "gadget up; console on ttyGS0; http on usb0 (10.55.0.2, link-local IPv6)"
-else
-	log "gadget up; console on ttyGS0 (no networking in this kernel)"
-fi
-
-# The shell on the USB console (not in host mode: there is no gadget then).
-if [ "$HOSTMODE" = 0 ]; then
-	(
-		while true; do
-			stty -F /dev/ttyGS0 raw -echo 2>/dev/null
-			setsid sh -c 'exec sh </dev/ttyGS0 >/dev/ttyGS0 2>&1'
-			sleep 1
-		done
-	) &
-fi
-
-# ---- The TXCZ board's desktop with its root on the host computer (desk3 kernel: hy300.nbd=1) ----
-# Started by kexec from the mininet kernel (/bin/kexecboot). The root is a qcow2 copy of a
-# Debian tree on the host, served by qemu-nbd (export hy300root) over the USB network, through a
-# connection the host opens: read-write to that copy only. The eMMC stays read-only, and the boot-mode register is
-# not set to Loader here, so a reset still lands in MaskROM (RAM session rules).
-if grep -q "hy300.nbd=1" /proc/cmdline && [ "$ROOT_OK" = 0 ] && [ "$NET" = 1 ] && [ "$HOSTMODE" = 0 ] && [ -b /dev/nbd0 ]; then
-	# The host's firewall may drop connections the projector opens to it (nbd-client then says
-	# "Connection timed out"). So the host dials in:
-	# its relay (a small TCP relay on the host) connects to 10.55.0.2:10810, and only then this nc
-	# starts a second listener on 10809 for nbd-client, joined to the host's connection.
-	nc -l -p 10810 -e nc -l -p 10809 >> "$W/nbd.log" 2>&1 &
-	log "NBD bridge listening on 10810 for the laptop's relay (nbd-client then uses 127.0.0.1:10809)"
-	n=0
-	while [ "$n" -lt 180 ]; do
-		nbd-client -N hy300root 127.0.0.1 10809 /dev/nbd0 >> "$W/nbd.log" 2>&1 && break
-		sleep 2; n=$((n + 2))
-	done
-	sleep 1
-	# ext4 labelled hy300root (the Q2707 card tree) or HY300LINUX (the stick tree built for the TXCZ
-	# board: Xfce, the same 137 packages; served as a qcow2 overlay, its base image untouched)
-	nlabel=$(dd if=/dev/nbd0 bs=1 skip=1144 count=16 2>/dev/null | tr -d '\0')
-	if [ "$n" -lt 180 ] && [ "$(dd if=/dev/nbd0 bs=1 skip=1080 count=2 2>/dev/null | od -An -tx1 | tr -d ' ')" = 53ef ] &&
-		case "$nlabel" in hy300root|HY300LINUX) true;; *) false;; esac &&
-		mkdir -p "$R" && mount -t ext4 -o rw,noatime /dev/nbd0 "$R"; then
-		ROOT_OK=1
-		mount -t proc proc "$R/proc"; mount -t sysfs sysfs "$R/sys"
-		mount -o bind /dev "$R/dev"; mount -o bind /dev/pts "$R/dev/pts"
-		mount -t tmpfs tmpfs "$R/run"; mount -t tmpfs tmpfs "$R/tmp"
-		log "Debian root from the laptop (nbd0, label $nlabel, $(cat /sys/block/nbd0/size) sectors) after ${n}s: $(cut -d' ' -f1 "$R/etc/debian_version" 2>/dev/null)"
-		# TXCZ board: its panel controller (block 24, 0x36 03) already turns the picture the right way
-		# round for its optics (text reads correctly on the wall): no Weston flip.
-		case "$MODEL" in *"HY300 unit 3"*)
-			[ -f "$R/root/.config/weston.ini" ] && sed -i 's/^transform=flipped$/transform=normal/' "$R/root/.config/weston.ini" &&
-				log "weston.ini: LVDS-1 $(grep '^transform=' "$R/root/.config/weston.ini" | head -n 1) (unit 3)";;
-		esac
-		if [ -e "$R/etc/hy300/desktop" ]; then
-			( chroot "$R" /usr/local/sbin/hy300-desktop-start > "$W/desktop.log" 2>&1 & )
-			DESKTOP=1
-			log "desktop starting from the laptop's root"
-		else
-			log "laptop root has no /etc/hy300/desktop: no desktop"
-		fi
-	else
-		log "no root from the laptop after ${n}s (bridge 10810 -> nbd-client 127.0.0.1:10809; see nbd.log)"
-	fi
-fi
-
-sleep 600
-cat /sys/kernel/debug/clk/clk_summary > "$W/clk_summary-10min.txt" 2>/dev/null
-log "10-minute clock snapshot saved"
-p=$(cat /run/plog 2>/dev/null)
-[ -n "$p" ] && dmesg > "${p%.log}.dmesg" && sync
-while true; do
-	sleep 3600
+# The stick goes first even if Linux is installed: it is the way in if the installed one does not start. A stick that is
+# in shows up within seconds, so an installed Linux does not wait long for one.
+WAIT=90; SAY="Looking for the USB stick. Leave it in. Without one, back to Android in"
+[ "$INSTALLED" = 1 ] && { WAIT=10; SAY="Starting the installed Linux. A USB stick with Linux on it would go first. Waiting"; }
+n=0
+while [ "$n" -lt "$WAIT" ]; do
+	ROOTDEV=$(findfs LABEL=HY300LINUX 2>/dev/null)
+	[ -n "$ROOTDEV" ] && break
+	[ $((n % 10)) = 0 ] && wall "$SAY $((WAIT - n)) s."
+	sleep 1; n=$((n + 1))
 done
+log "USB stick root (label HY300LINUX): ${ROOTDEV:-not found} after ${n}s; block devices: $(ls /sys/class/block | tr '\n' ' ')"
+
+# --- 4. Android's own recovery ----------------------------------------------------------------------------------------
+case "$ROOTDEV" in /dev/sd*[0-9]) give_back "${ROOTDEV%[0-9]*}1";; esac
+
+if [ -z "$ROOTDEV" ] && [ "$INSTALLED" = 1 ]; then
+	ROOTDEV=$INT; ROOT_INSIDE=1
+	blockdev --setrw "${INT%p*}"; blockdev --setrw "$INT"
+fi
+if [ -z "$ROOTDEV" ]; then
+	clean_wall "There is no USB stick with Linux on it. Going back to Android."
+	back_to_android "no USB stick with Linux on it after ${WAIT}s"
+fi
+
+# --- 5. the desktop ---------------------------------------------------------------------------------------------------
+# People pull the stick out, or switch off at the wall, as soon as they are done. Linux would keep what they just saved
+# in memory for about 40 s; with these three settings it is on the stick after about 5.
+echo 200 > /proc/sys/vm/dirty_expire_centisecs; echo 100 > /proc/sys/vm/dirty_writeback_centisecs
+mkdir -p "$R"
+if mount -t ext4 -o rw,noatime,commit=3 "$ROOTDEV" "$R"; then
+	mount -t proc proc "$R/proc"; mount -t sysfs sysfs "$R/sys"
+	mount -o bind /dev "$R/dev"; mount -o bind /dev/pts "$R/dev/pts"
+	mount -t tmpfs tmpfs "$R/run"; mount -t tmpfs tmpfs "$R/tmp"
+
+	# The log of each start stays in /var/log/hy300/boots, with the temperatures and the kernel's messages beside it.
+	# The last 30 are kept, and last.log is the newest.
+	B="$R/var/log/hy300/boots"
+	mkdir -p "$B"
+	n=$(cat "$B/counter" 2>/dev/null); case "$n" in ''|*[!0-9]*) n=0;; esac
+	n=$((n + 1)); echo "$n" > "$B/counter"
+	name=boot-$(printf %04d "$n")
+	cp /run/init.log "$B/$name.log"; echo "$B/$name.log" > /run/bootlog
+	ln -sf "$name.log" "$B/last.log"
+	[ "$n" -gt 30 ] && rm -f "$B/boot-$(printf %04d $((n - 30)))".*
+	sync
+	log "Linux system on $ROOTDEV, Debian $(cat "$R/etc/debian_version" 2>/dev/null); this log: /var/log/hy300/boots/$name.log"
+
+	case "$ROOTDEV" in /dev/sd*)
+		( while [ -e "/sys/class/block/${ROOTDEV##*/}" ]; do sleep 1; done
+		  log "the stick was pulled out: restarting"
+		  clean_wall "The USB stick was pulled out. Restarting."
+		  echo b > /proc/sysrq-trigger ) &
+	esac
+
+	if [ -e "$R/etc/hy300/desktop" ]; then
+		( chroot "$R" /usr/local/sbin/hy300-desktop-start > /run/desktop.log 2>&1 & )
+		log "desktop starting"
+		(
+			t=0
+			while [ "$t" -lt 300 ]; do
+				if pidof Xorg weston > /dev/null 2>&1; then
+					sleep 20
+					if pidof Xorg weston > /dev/null 2>&1; then
+						log "desktop up (pids $(pidof Xorg weston))"
+						[ "$INSTALLED" = 1 ] && set_boot_message boot-recovery
+						keep_dmesg; sync
+						exit 0
+					fi
+				fi
+				sleep 2; t=$((t + 2))
+			done
+			keep_dmesg; sync
+			# There is no Android to go back to if Linux is installed: its data area holds this Linux.
+			if [ "$INSTALLED" = 1 ]; then log "no desktop after 300 s; Linux is installed, so staying up"
+			else back_to_android "no desktop after 300 s"; fi
+		) &
+	fi
+else
+	log "the Linux system on $ROOTDEV cannot be mounted"
+	if [ "$ROOT_INSIDE" = 1 ]; then
+		ROOT_INSIDE=0; blockdev --setro "$INT"; blockdev --setro "${INT%p*}"
+		clean_wall "Linux on the projector's own storage does not start." \
+			"Plug the USB stick with Linux in, then switch off at the wall and on again."
+	elif [ "$INSTALLED" = 1 ]; then
+		clean_wall "The Linux part of the USB stick cannot be read." \
+			"Take the stick out, then switch off at the wall and on again: the installed Linux starts."
+	else
+		clean_wall "The Linux part of the USB stick cannot be read. Going back to Android." \
+			"The stick has to be written again."
+		back_to_android "the Linux system on $ROOTDEV cannot be mounted"
+	fi
+	{ echo; tail -n 20 /run/init.log; } > /dev/tty1 2>/dev/null
+fi
+
+# --- a USB network adapter --------------------------------------------------------------------------------------------
+# One that sits on a hub next to the stick gets an address from the router. (Wi-Fi is up to hy300-wifi.)
+IF=""; n=0
+while [ -z "$IF" ] && [ "$n" -lt 40 ]; do
+	for i in /sys/class/net/*; do
+		case "$(readlink -f "$i/device" 2>/dev/null)" in */usb[0-9]*/[0-9]*-[0-9]*) IF=${i##*/}; break;; esac
+	done
+	[ -n "$IF" ] || { sleep 1; n=$((n + 1)); }
+done
+if [ -n "$IF" ]; then
+	log "USB network adapter $IF: asking the router for an address"
+	udhcpc -i "$IF" -b -t 8 -T 3 -s /bin/hy300-udhcpc -x hostname:hy300 >> /run/udhcpc.log 2>&1
+else
+	log "no USB network adapter"
+fi
+
+# The first process must never end.
+sleep 600
+keep_dmesg; sync
+while true; do sleep 3600; done

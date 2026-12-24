@@ -11,7 +11,7 @@ RUN dpkg --add-architecture arm64 \
       build-essential gcc-aarch64-linux-gnu libc6-dev-arm64-cross \
       bc bison flex libssl-dev libelf-dev cpio xz-utils wget ca-certificates \
       u-boot-tools device-tree-compiler python3 gnupg dirmngr kmod file \
-      xxd openssl mtools dosfstools \
+      xxd openssl mtools dosfstools e2fsprogs \
  && wget -q -O /tmp/zig.tar.xz https://ziglang.org/download/0.16.0/zig-x86_64-linux-0.16.0.tar.xz \
  && echo "70e49664a74374b48b51e6f3fdfbf437f6395d42509050588bd49abe52ba3d00  /tmp/zig.tar.xz" | sha256sum -c - \
  && mkdir -p /opt/zig && tar -xJf /tmp/zig.tar.xz -C /opt/zig --strip-components=1 && rm /tmp/zig.tar.xz \

@@ -1,17 +1,7 @@
 #!/bin/sh
-# The X session on the panel (run by xinit from hy300-xfce).
+# The X session on the projector's own screen (run by xinit from hy300-xfce).
 export HOME=/root XDG_RUNTIME_DIR=/run/user/0 XDG_CURRENT_DESKTOP=XFCE LANG=C.UTF-8
 L=/var/log/hy300
-# Q2707 boards: the projector's optics mirror the picture, so flip it left-right in X.
-# TXCZ board (compatible hy300,txcz-unit3): its panel controller already turns the
-# picture the right way round (text reads correctly on the wall): no flip.
-if tr '\0' '\n' < /proc/device-tree/compatible 2>/dev/null | grep -qx "hy300,txcz-unit3"; then
-	echo "$(date) unit 3: no reflect" >> "$L/xrandr.log"
-else
-for o in $(xrandr 2>/dev/null | awk '/ connected/{print $1}'); do
-	xrandr --output "$o" --reflect x >> "$L/xrandr.log" 2>&1
-done
-fi
 xset s off -dpms 2>/dev/null
 # VNC to this screen (password set with hy300-vnc-password); no password file, no VNC
 if [ -r /etc/hy300/vnc/passwd ]; then

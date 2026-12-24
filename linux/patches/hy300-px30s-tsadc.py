@@ -1,30 +1,29 @@
 #!/usr/bin/env python3
-"""Add RK3326S / PX30S thermal-sensor support to a Linux 6.18 source tree (run by build.sh).
+"""Teaches the kernel to read the temperature sensor of the RK3326S (run by linux/build.sh).
 
     python3 -I hy300-px30s-tsadc.py /path/to/linux-6.18.x        exit 0 = patched (or already)
+    python3 -I hy300-px30s-tsadc.py selftest                     check the numbers that go into the table
 
-Why: the HY300 TXCZ board's chip is an RK3326S (its U-Boot's PX30S fixup switches cpu0 from
-cpu0-opp-table to px30s-cpu0-opp-table: shipped boot.img tree vs the live /sys/firmware/fdt).
-Mainline drives every px30 TSADC with the RK3326 recipe: GRF_SOC_CON2 channel invert, the "v3"
-control (Q_SEL), and the RK3328 code table (codes ~296..688 for -40..125 C). The S chip's
-TSADC gives 12-bit codes around 2800..3200, so mainline reads it as hotter than its whole
-table and the 120 C hardware shutdown fires at once: with the minimal tree + tsadc the
-board went dark and did not come back on USB.
+The TXCZ board has an RK3326S, which Rockchip also calls PX30S. (The projector's own U-Boot takes it for one: it
+switches cpu0 from cpu0-opp-table to px30s-cpu0-opp-table.) Mainline Linux reads the sensor of every px30 the way the
+RK3326 needs it: channel inverted in GRF_SOC_CON2, the "v3" control (Q_SEL), and the RK3328's table, which has codes
+of about 296 to 688 for -40 to 125 C. The S chip gives 12-bit codes of about 2800 to 3200. Mainline takes those for
+hotter than anything in its table, so the shutdown at 120 C fires at once, and the projector goes dark and stays dark.
 
-Rockchip's own kernel (rockchip-linux/kernel develop-4.19 and develop-5.10,
-drivers/thermal/rockchip_thermal.c, px30s_tsadc_data, selected by soc_is_px30s()):
+So this adds what Rockchip's own kernel does for the S chip (rockchip-linux/kernel develop-4.19 and develop-5.10,
+drivers/thermal/rockchip_thermal.c, px30s_tsadc_data, used if soc_is_px30s()):
   initialize = rk_tsadcv10_initialize = rk_tsadcv2_initialize, then
                GRF_SOC_CON0 (0x0400) <- (0x10001 << 4)   TDC mode
                GRF_SOC_CON0 (0x0400) <- (0xf0007 << 0)   trim
   control    = rk_tsadcv2_control (no Q_SEL)
   irq_ack    = rk_tsadcv3_irq_ack; get_temp / alarm / tshut temp / tshut mode = the v2 ones
-  conversion = linear: code = DIV_ROUND_UP(temp/100 * k, 10000) + b, k = 2699, b = 2796
+  conversion = a straight line: code = DIV_ROUND_UP(temp/100 * k, 10000) + b, k = 2699, b = 2796
                (temp in millidegrees), data mask 0xfff, ADC_INCREMENT.
-Mainline has no linear mode, so the line is written out as a lookup table every 5 C from
--40 to 125 C (mainline interpolates between entries; one code is ~0.37 C).
+Mainline can only look things up in a table, so the line is written out as one, with an entry every 5 C from -40 to
+125 C. Between two entries mainline works out the value itself. One code is about 0.37 C.
 
-Selected only by the compatible "rockchip,px30s-tsadc" (the TXCZ tree); every other px30 tree
-keeps mainline's px30 data. Every edit must find its anchor exactly once, or the build stops.
+All of this is only for the compatible "rockchip,px30s-tsadc", which linux/dts/rk3326-hy300-txcz.dts uses. Every other
+px30 is read as before. Every edit must find its place in the source exactly once, or the build stops.
 """
 import math
 import os
@@ -58,7 +57,7 @@ FUNCS = r'''#define HY300_PX30_GRF_SOC_CON0		0x0400
 #define HY300_PX30S_TSADC_TDC_MODE	(0x10001 << 4)
 #define HY300_PX30S_TSADC_TRIM		(0xf0007 << 0)
 
-/* RK3326S (PX30S): Rockchip's rk_tsadcv10_initialize (HY300 unit 3) */
+/* RK3326S (PX30S): Rockchip's rk_tsadcv10_initialize */
 static void rk_tsadc_px30s_initialize(struct regmap *grf, void __iomem *regs,
 				      enum tshut_polarity tshut_polarity)
 {

@@ -1,0 +1,40 @@
+name: Tried it on my projector
+description: Whether it worked or not. Both help the next owner.
+title: "Projector: "
+body:
+  - type: input
+    id: sold-as
+    attributes:
+      label: What was it sold as?
+      placeholder: "HY300 Pro, from ..."
+  - type: input
+    id: about
+    attributes:
+      label: Model and Android version
+      description: In Android's settings, under About.
+  - type: dropdown
+    id: result
+    attributes:
+      label: What happened when you plugged the stick in?
+      options:
+        - Linux started
+        - Nothing at all
+        - It said "System update" and came back to Android
+        - It stopped at a page of small text with a menu
+        - The wall stayed dark
+        - Something else
+    validations:
+      required: true
+  - type: textarea
+    id: log
+    attributes:
+      label: The stick's own notes
+      description: >
+        If there is a file hy300-linux/stickboot-last.log on the stick's small partition, paste it here. Take out your
+        serial number first: it is the long row of letters and digits after the word "serial".
+      render: text
+  - type: textarea
+    id: more
+    attributes:
+      label: Anything else
+      description: What worked, what did not, a photo of the wall or of the board.

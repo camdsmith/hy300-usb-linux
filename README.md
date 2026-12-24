@@ -20,7 +20,8 @@ the same Android projector it was before.
 </p>
 
 > This has been tested on one projector so far. The stick checks what it is running on before it
-> changes anything, but please read this page to the end before you try it.
+> changes anything, but please read this page to the end before you try it. If you do try it, tell me how it
+> went: there is a short form under [Issues](../../issues/new/choose).
 
 ## Will it work on mine?
 
@@ -108,7 +109,8 @@ wall, because the remote's power button does nothing while Linux is running.)
 ### Wi-Fi
 
 Open a terminal and type `hy300-wifi`. It asks for your network's name and password, and says `Connected`
-and the projector's address when it has worked. The password is saved on the stick and nowhere else.
+and the projector's address when it has worked. A key made from the password is saved on the stick, and
+nowhere else.
 
 The keyboard starts with the US layout, and the password is not shown as you type it. If your keyboard is
 a different one, change that first: in the menu open Settings, Keyboard, Layout, switch off **Use system
@@ -365,14 +367,19 @@ and buttons have not been tried.
 ### Testing without a projector
 
 ```sh
-# the kernel and its startup script under QEMU (needs qemu-system-aarch64 on the host)
+# the startup script, through every way a start can go (a folder stands in for the projector)
+docker run --rm --network none -v "$PWD/linux:/src:ro" hy300-build:arm64 bash /src/initramfs/test-init.sh
+
+# the finished kernel under QEMU: no stick, a stick with a tiny Linux on it, and one that cannot be read
+# (needs qemu-system-aarch64 and cpio on this computer; about two minutes each)
 linux/qemu-smoke.sh stick out/kernel/Image
 linux/qemu-smoke.sh desktop out/kernel/Image
+linux/qemu-smoke.sh broken out/kernel/Image
 
 # the package script against stand-in partitions. It needs an Android recovery image of your own
 # projector as stock.img: the stock-recovery-SERIAL.img from a stick you have used will do. For old.img
 # change a copy of the image you built:
-#   cp out/u3rec.img old.img && printf X | dd of=old.img bs=1 seek=5000000 conv=notrunc
+#   cp out/linux-recovery.img old.img && printf X | dd of=old.img bs=1 seek=5000000 conv=notrunc
 docker run --rm --network none -v "$PWD/out/stickboot:/pkg:ro" -v "$PWD/linux/usbinstall:/src:ro" \
   -v "$PWD/stock.img:/stock.img:ro" -v "$PWD/old.img:/old.img:ro" hy300-build:arm64 sh /src/test-stickboot.sh
 
@@ -382,9 +389,6 @@ scripts/test-write-stick.sh
 # putting Android's recovery back and making the stick ready for the next start, on small stand-ins, with
 # the power cut before every single command
 docker run --rm --privileged --network none -v /dev:/dev -v "$PWD/linux:/src:ro" hy300-build:arm64 bash /src/usbinstall/test-rearm.sh
-
-# the startup script's own way back to Android when a start fails
-docker run --rm --privileged --network none -v /dev:/dev -v "$PWD/linux:/src:ro" hy300-build:arm64 bash /src/initramfs/test-back-to-android.sh
 
 # the same for installing on the projector's storage and going back to Android (a few minutes)
 docker run --rm --privileged -v /dev:/dev -v "$PWD/linux:/src:ro" debian:trixie bash /src/usbinstall/test-install.sh
@@ -415,7 +419,7 @@ this repository.
 | `linux/dts/rk3326-hy300-txcz.dts` | the device tree for the TXCZ board; `linux/dtb-allowlist.txt`, `check_dtb.py` and `check_pinvolt.py` stop the build if it switches on anything it should not |
 | `linux/patches/` | small kernel patches (RK3326S temperature sensor, display, kexec) |
 | `linux/initramfs/hy300-give-back` | puts Android's own recovery back, from memory, as soon as Linux has found the stick |
-| `linux/initramfs/init` | the startup script: USB, the stick, the root filesystem, the desktop, the safety limits. It still holds other ways of starting from the project's early days (over a USB cable, from an SD card, on a sister board), which the stick does not use |
+| `linux/initramfs/init` | the startup script, built into the kernel: the read-only storage, USB, the panel, the stick, the desktop, the heat limit, and the way back to Android when something is missing |
 | `linux/rootfs/` | builds the Debian system; `overlay/` holds the desktop settings and tools (`hy300-wifi`, `hy300-install`, `hy300-android`, `hy300-hdmi`, `hy300-tilt`, the remote's key map) |
 | `linux/usbinstall/` | the stick package: `hy300-stickboot.sh` (runs in the stock recovery), `reboot-recovery.c`, the builders and a desk test |
 | `linux/wifi/` | builds the Seekwave Wi-Fi and Bluetooth driver |

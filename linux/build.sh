@@ -65,16 +65,16 @@ grep -m 1 '^BusyBox v' "$B/busybox-strings.txt" > "$OUT/busybox-version.txt"    
 # Every command the startup scripts use has to be in it. Its own list is the proof; where it cannot run (an x86-64
 # computer without QEMU's arm64 handler), a look at the texts in the file is better than nothing.
 "$BB" --list > "$B/busybox-applets.txt" 2>/dev/null && [ -s "$B/busybox-applets.txt" ] || cp "$B/busybox-strings.txt" "$B/busybox-applets.txt"
-for a in sh mount umount mkdir cat cp mv ln rm ls sha256sum devmem zcat ifconfig ip httpd setsid sleep cut head tail od basename grep sed tr tee dmesg sync watchdog base64 stty seq dd blockdev readlink wc printf findfs losetup pidof chroot; do
+for a in sh blockdev cat chroot cp cut dd devmem dmesg findfs grep head ifconfig ln losetup ls mkdir mount mv pidof printf readlink rm route sha256sum sleep sync tail tr udhcpc umount uname usleep watchdog wc; do
 	grep -qx -- "$a" "$B/busybox-applets.txt" || { echo "busybox lacks the command $a"; exit 1; }
 done
-HELPERS="memdump rebootto hy300panel u3lcd kexecboot"
+HELPERS="txcz-panel kexecboot"
 for h in $HELPERS; do
 	aarch64-linux-gnu-gcc -static -O2 -s -Wall -Werror -o "$B/rootfs/$h" "$SRC/initramfs/$h.c"
 	ft=$(file "$B/rootfs/$h")
 	[[ "$ft" =~ ARM\ aarch64.*static(ally|-pie)\ linked ]] || { echo "$ft"; echo "$h is not static arm64"; exit 1; }
 done
-for s in init park-maskrom cpus-off hy300-udhcpc hy300-give-back; do
+for s in init hy300-udhcpc hy300-give-back; do
 	cp "$SRC/initramfs/$s" "$B/rootfs/$s"
 	sh -n "$B/rootfs/$s"
 done
@@ -90,8 +90,6 @@ nod /dev/console 0600 0 0 c 5 1
 nod /dev/null 0666 0 0 c 1 3
 file /bin/busybox $B/rootfs/busybox 0755 0 0
 $(for h in $HELPERS; do echo "file /bin/$h $B/rootfs/$h 0755 0 0"; done)
-file /bin/park-maskrom $B/rootfs/park-maskrom 0755 0 0
-file /bin/cpus-off $B/rootfs/cpus-off 0755 0 0
 file /bin/hy300-udhcpc $B/rootfs/hy300-udhcpc 0755 0 0
 file /bin/hy300-give-back $B/rootfs/hy300-give-back 0755 0 0
 file /init $B/rootfs/init 0755 0 0

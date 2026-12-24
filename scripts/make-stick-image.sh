@@ -17,8 +17,8 @@ STICK=${1:?usage: make-stick-image.sh STICK_DIR ROOT_EXT4 OUT.img}
 ROOT=${2:?usage: make-stick-image.sh STICK_DIR ROOT_EXT4 OUT.img}
 OUT=${3:?usage: make-stick-image.sh STICK_DIR ROOT_EXT4 OUT.img}
 for t in python3 mcopy mmd mdir mkfs.fat truncate; do command -v "$t" >/dev/null || { echo "needs $t (mtools, dosfstools)"; exit 1; }; done
-[ -f "$STICK/txupdate.zip" ] && [ -f "$STICK/hy300-linux/u3rec.img" ] && [ -f "$STICK/hy300-linux/reboot-recovery" ] ||
-	{ echo "$STICK is not a make-stickboot.sh output (txupdate.zip, hy300-linux/u3rec.img, hy300-linux/reboot-recovery)"; exit 1; }
+[ -f "$STICK/txupdate.zip" ] && [ -f "$STICK/hy300-linux/linux-recovery.img" ] && [ -f "$STICK/hy300-linux/reboot-recovery" ] ||
+	{ echo "$STICK is not a make-stickboot.sh output (txupdate.zip, hy300-linux/linux-recovery.img, hy300-linux/reboot-recovery)"; exit 1; }
 size() { wc -c < "$1" | tr -d " "; }
 [ "$(dd if="$ROOT" bs=1 skip=1080 count=2 2>/dev/null | od -An -tx1 | tr -d ' \n')" = 53ef ] || { echo "$ROOT: no ext4 superblock"; exit 1; }
 [ "$(dd if="$ROOT" bs=1 skip=1144 count=10 2>/dev/null)" = HY300LINUX ] || { echo "$ROOT: label is not HY300LINUX"; exit 1; }
