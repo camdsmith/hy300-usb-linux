@@ -325,6 +325,10 @@ scripts/test-write-stick.sh
 
 # the script that makes the stick ready for the next start, on small stand-in FAT images
 docker run --rm --privileged --network none -v "$PWD/linux:/src:ro" hy300-build:arm64 sh /src/usbinstall/test-rearm.sh
+
+# installing on the projector's storage and going back to Android, on stand-in partitions, with the
+# power cut at the worst moments
+docker run --rm --privileged -v "$PWD/linux:/src:ro" debian:trixie bash /src/usbinstall/test-install.sh
 ```
 
 Use `hy300-build:x86` on an x86-64 host.
