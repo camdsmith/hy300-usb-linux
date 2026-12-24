@@ -294,7 +294,7 @@ You need Docker, `curl` and about 20 GB of free disk. It runs on Linux (x86-64 o
 with a Docker engine. On an x86-64 Linux machine, install `qemu-user-static` first (`sudo apt install
 qemu-user-static`), because the arm64 system is built under emulation there. If your Docker is Ubuntu's
 own package (`docker.io`), also install `docker-buildx`. The script checks for both. A first build took
-about 20 minutes on a Mac with Apple silicon, and an hour and 40 minutes on a four-core x86-64 PC with
+about 20 minutes on a Mac with Apple silicon, and just under two hours on a four-core x86-64 PC with
 Ubuntu 22.04. It has not been tried on an arm64 Linux machine.
 
 The steps, in order. `STEPS="kernel wifi rootfs package image"` runs only the ones you name.
