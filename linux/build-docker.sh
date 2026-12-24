@@ -10,12 +10,12 @@ set -euo pipefail
 HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 KVER=${KVER:-6.18.65}
 case "$(uname -m)" in
-arm64|aarch64) DF=Dockerfile.arm64; TAG=hy300-build:arm64;;
-*) DF=Dockerfile; TAG=hy300-build:x86;;
+arm64|aarch64) DF=Dockerfile.arm64; TAG=hy300-build:arm64; PLAT=linux/arm64;;
+*) DF=Dockerfile; TAG=hy300-build:x86; PLAT=linux/amd64;;
 esac
 NAME=hy300-kernel
 VOL=hy300-kernel-work
-docker build -t "$TAG" -f "$HERE/$DF" "$HERE"
+docker build --platform "$PLAT" -t "$TAG" -f "$HERE/$DF" "$HERE"      # named, because the arm64 base may be here too
 docker rm -f "$NAME" >/dev/null 2>&1 || true
 docker volume create "$VOL" >/dev/null
 docker create --name "$NAME" -e KVER="$KVER" -v "$VOL:/build" "$TAG" bash /src/build.sh >/dev/null

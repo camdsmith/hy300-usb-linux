@@ -17,8 +17,11 @@ after writing (macOS does) updates the FAT's own bookkeeping, and the package ch
 files by hash before it uses them anyway.
 
 Exit status of compare: 0 good, 5 differs, 6 the disk gave fewer bytes than the image holds.
+On Linux, write also compares, before it lets go of the disk, and ends the same way. Of write only:
+3 the disk is in use and nothing was written, 4 the image file is damaged and the disk half written.
 """
 import errno
+import fcntl
 import lzma
 import os
 import stat
@@ -163,7 +166,7 @@ def xz_unpacked_size(path):
 def cmd_size(image):
     with open_image(image) as img:
         first = read_full(img, MIB)
-        partitions(first[:SECTOR])
+        _p1, (p2, p2n) = partitions(first[:SECTOR])
         total = xz_unpacked_size(image) if image.endswith(".xz") else os.path.getsize(image)
         if total is None or total < len(first):
             total = len(first)               # the slow way: unpack it all and count
@@ -172,6 +175,9 @@ def cmd_size(image):
                 if not block:
                     break
                 total += len(block)
+    if total < (p2 + p2n) * SECTOR:
+        sys.exit("the image is cut short: %d bytes, and its partition table needs %d. Download it (or build it) again."
+                 % (total, (p2 + p2n) * SECTOR))
     print(total)
     return 0
 
@@ -196,7 +202,12 @@ def cmd_write(image, disk):
     done = 0
     with open_image(image) as img, open_stick(disk) as out:
         while True:
-            block = read_full(img, 4 * MIB)
+            try:
+                block = read_full(img, 4 * MIB)
+            except (lzma.LZMAError, EOFError) as e:
+                end_progress()
+                print("the image file cannot be unpacked: %s" % e)
+                return 4
             if not block:
                 break
             if done == 0:
@@ -209,9 +220,15 @@ def cmd_write(image, disk):
             done += len(block)
             progress(done, "written")
         os.fsync(out.fileno())
-    end_progress()
-    check_unpacked(image, done)
-    print("wrote %d bytes" % done)
+        end_progress()
+        check_unpacked(image, done)
+        print("wrote %d bytes" % done)
+        if sys.platform.startswith("linux") and stat.S_ISBLK(os.fstat(out.fileno()).st_mode):
+            # Compare while the stick is still claimed. As soon as it is let go, many desktops mount it,
+            # and that alone changes it.
+            fcntl.ioctl(out, 0x1261)        # BLKFLSBUF: forget what is in memory, so that the stick itself is read
+            print("Reading it back to check ...", flush=True)
+            return cmd_compare(image, disk)
     return 0
 
 
@@ -282,8 +299,8 @@ def cmd_compare(image, disk):
         return 5
     if not good:
         print("RESULT: NOT GOOD. If this stick was written a moment ago, write it again; if it fails twice, "
-              "try another stick. If it has been started in a projector since then, this is expected and "
-              "says nothing about the stick.")
+              "try another stick. If it has been started in a projector since then, or plugged into a Linux "
+              "computer that opens sticks by itself, this is expected and says nothing about the stick.")
         return 5
     if bad_fat:
         print("RESULT: GOOD. Only the FAT's own bookkeeping differs, which a computer changes when it mounts the stick.")

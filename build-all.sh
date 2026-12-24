@@ -5,8 +5,9 @@
 #
 # Needs Docker (a Linux host, x86-64 or arm64, or a Mac with a Docker engine), curl and about
 # 20 GB free (Docker's disk included); nothing else on the host. On an x86-64 host the arm64 root
-# filesystem is built under emulation, which needs QEMU's arm64 handler registered first
-# (Debian/Ubuntu: `sudo apt install qemu-user-static`). The script checks for it. A first run
+# filesystem is built under emulation, which needs QEMU's arm64 handler (Debian/Ubuntu:
+# `sudo apt install qemu-user-static`) and Docker's buildx part (with Ubuntu's own docker.io, also
+# `sudo apt install docker-buildx`). The script checks for both. A first run
 # from a fresh clone took a little over 20 minutes on a Mac with Apple silicon, and an hour and 40
 # minutes on a four-core x86-64 PC.
 #
@@ -57,6 +58,7 @@ fetch() {  # URL SHA256 FILE: download unless already there with the right hash
 	mv "$3.part" "$3"; echo "fetched $(basename "$3") (sha256 ok)"
 }
 has() { case " $STEPS " in *" $1 "*) return 0;; esac; return 1; }
+[ $# = 0 ] || die "it takes no arguments. Options go in front of it, for example: WIFI_CONF=private/wifi.conf ./build-all.sh"
 command -v docker >/dev/null || die "needs Docker"
 command -v curl >/dev/null || die "needs curl"
 docker info >/dev/null || die "cannot use Docker: it is not running, or your user may not use it (on Linux: sudo usermod -aG docker \$USER, then log in again)"
@@ -65,6 +67,8 @@ case "$(uname -m)" in
 arm64|aarch64) TAG=hy300-build:arm64; NATIVE_ARM=1;;
 *)             TAG=hy300-build:x86;   NATIVE_ARM=0;;
 esac
+# building an arm64 image on another kind of computer needs Docker's newer builder; Ubuntu's docker.io comes without it
+[ "$NATIVE_ARM" = 1 ] || docker buildx version >/dev/null 2>&1 || die "needs Docker's buildx part. With Ubuntu's own Docker (docker.io): sudo apt install docker-buildx. With Docker's own packages: docker-buildx-plugin"
 REV=$(git -C "$TOP" rev-parse --short HEAD 2>/dev/null || echo unknown)
 [ "$REV" = unknown ] || git -C "$TOP" diff --quiet HEAD 2>/dev/null || REV="$REV-dirty"
 # run IMAGE CMD...: the repo at /w, as root (debootstrap and mkfs need it); hand the files back after
@@ -77,14 +81,20 @@ run() {
 for s in $STEPS; do case "$s" in kernel|wifi|rootfs|package|image) ;; *) die "STEPS: there is no step called '$s' (kernel wifi rootfs package image)";; esac; done
 if has rootfs; then                                   # say now what would only show an hour later
 	[ -z "${WIFI_CONF:-}" ] || [ -f "$WIFI_CONF" ] || die "WIFI_CONF: no such file: $WIFI_CONF"
+	[ -z "${WIFI_CONF:-}" ] || { grep -q '^[[:space:]]*ssid=' "$WIFI_CONF" && grep -q '^[[:space:]]*psk=' "$WIFI_CONF"; } ||
+		die "WIFI_CONF needs a network block with an ssid= line and a psk= line (scripts/wifi-settings.sh makes one)"
 	if [ "$NATIVE_ARM" = 0 ] && [ "$(docker run --rm --platform linux/arm64 "$BASE" uname -m)" != aarch64 ]; then
 		die "this x86-64 host cannot run arm64 containers. Usually that means: install qemu-user-static, then run again (Docker's own message is above)"
 	fi
+fi
+if has package && [ -n "${HY300_OTA_KEY:-}${HY300_OTA_CERT:-}" ]; then
+	[ -f "${HY300_OTA_KEY:-}" ] && [ -f "${HY300_OTA_CERT:-}" ] || die "set both HY300_OTA_KEY and HY300_OTA_CERT, to files that exist"
 fi
 made_for() { [ "$(cat "$1" 2>/dev/null)" = "$(sha "$OUT/kernel/Image")" ]; }     # for the kernel now in out/?
 
 if has kernel; then
 	say "1/5 kernel and device tree (Linux 6.18.65, signature checked)"
+	rm -f "$OUT/kernel/Image"        # if this step fails, the later ones must not go on with the kernel from last time
 	linux/build-docker.sh
 fi
 [ -f "$OUT/kernel/Image" ] || die "no kernel in out/kernel (run the kernel step)"

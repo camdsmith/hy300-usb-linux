@@ -26,7 +26,9 @@ RS=$(size "$ROOT"); [ $((RS % 512)) = 0 ] || { echo "$ROOT: size not in whole se
 P1=2048; P1N=2097152                        # 1 GiB
 P2=$((P1 + P1N)); P2N=$(( (RS / 512 + 2047) / 2048 * 2048 ))
 TOTAL=$((P2 + P2N))
-W=$(mktemp -d); trap 'rm -rf "$W"' EXIT
+# The image gets its name when it is complete: if the disk fills up half way, nothing may be left that looks like one.
+FINAL=$OUT; OUT=$OUT.part
+W=$(mktemp -d); trap 'rm -rf "$W" "$OUT"' EXIT
 
 # p1: FAT32 with the package files (no macOS indexing: .metadata_never_index)
 truncate -s $((P1N * 512)) "$W/p1.img"
@@ -39,7 +41,7 @@ for f in "$STICK"/*.txt; do [ -f "$f" ] && mcopy -i "$W/p1.img" "$f" "::/$(basen
 : > "$W/never"; mcopy -i "$W/p1.img" "$W/never" ::/.metadata_never_index
 
 # the image: zeros, MBR, p1, p2
-rm -f "$OUT"; truncate -s $((TOTAL * 512)) "$OUT"
+rm -f "$FINAL" "$OUT"; truncate -s $((TOTAL * 512)) "$OUT"
 python3 - "$OUT" "$P1" "$P1N" "$P2" "$P2N" <<'EOF'
 import os, struct, sys
 out, p1, p1n, p2, p2n = sys.argv[1], *map(int, sys.argv[2:])
@@ -57,4 +59,5 @@ dd if="$ROOT" of="$OUT" bs=1M seek=$((P2 / 2048)) conv=notrunc status=none
 # check: the package and the root are where the table says
 mdir -i "$OUT@@$((P1 * 512))" ::/hy300-linux >/dev/null || { echo "p1 not readable in the image"; exit 1; }
 [ "$(dd if="$OUT" bs=512 skip=$P2 count=4 2>/dev/null | dd bs=1 skip=1144 count=10 2>/dev/null)" = HY300LINUX ] || { echo "root not at p2"; exit 1; }
-echo "wrote $OUT: $(( TOTAL * 512 )) bytes; p1 FAT32 HY300STICK 1 GiB at LBA $P1, p2 root at LBA $P2 ($RS bytes)"
+mv "$OUT" "$FINAL"
+echo "wrote $FINAL: $(( TOTAL * 512 )) bytes; p1 FAT32 HY300STICK 1 GiB at LBA $P1, p2 root at LBA $P2 ($RS bytes)"

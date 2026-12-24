@@ -51,7 +51,7 @@ linux_facts() {
 	read -r size rm hotplug tran type ro rest || true
 	if [ -n "${ro:-}" ] && [ -z "${rest:-}" ]; then
 		{ [ "$tran" = usb ] && [ "$type" = disk ] && [ "$ro" = 0 ]; } && usb=yes
-		{ [ "$rm" = 1 ] || [ "$hotplug" = 1 ]; } && removable=yes
+		[ "$rm" = 1 ] && removable=yes       # not HOTPLUG: that says yes to every USB disk, a backup drive too
 	fi
 	echo "${size:-0}|$usb|$removable"
 }
@@ -77,6 +77,8 @@ command -v python3 >/dev/null || die "needs python3"
 DISK=${DISK#/dev/}; case "$DISK" in rdisk*) DISK=${DISK#r};; esac
 
 OS=$(uname -s)
+# a stick named another way (/dev/disk/by-id/...): from here on by its short name, like sdb
+case "$OS:$DISK" in Linux:*/*) DISK=$(basename "$(readlink -f "/dev/$DISK")");; esac
 # For the desk test (scripts/test-write-stick.sh): HY300_STICK_TEST_FILE names an ordinary file
 # that stands in for the stick. Nothing is asked of sudo, diskutil or lsblk then.
 TEST=${HY300_STICK_TEST_FILE:-}
@@ -325,14 +327,21 @@ echo "Writing. This takes several minutes ..."
 unmount
 START=$(date +%s)
 $SUDO python3 "$IO" write "$IMAGE" "$RAW"; rc=$?
+SAFE=${KEPT:+ The saved Android recovery is safe in $SAVED_DIR.}
 [ "$rc" != 3 ] || die "stopped: nothing written"           # it was still in use: see the line above
-[ "$rc" = 0 ] || die "THE WRITE FAILED. The stick is not usable as it is: try again, or try another stick.${KEPT:+ The saved Android recovery is safe in $SAVED_DIR.}"
+[ "$rc" != 4 ] || die "THE IMAGE FILE IS DAMAGED, not the stick: download it (or build it) again. The stick is only half written.$SAFE"
+CHECKED=0; [ "$OS" != Linux ] || case "$rc" in 0|5|6) CHECKED=1;; esac      # on Linux the write has compared it already
+[ "$rc" = 0 ] || [ "$CHECKED" = 1 ] || die "THE WRITE FAILED. The stick is not usable as it is: try again, or try another stick.$SAFE"
 # the desk test's stand-in for the erasing; HY300_STICK_TEST_FAT_GONE=1: and the partition cannot be opened after
 [ "$OS" = test ] && [ -n "$TESTFAT" ] && rm -rf "$TESTFAT/hy300-linux" && [ "${HY300_STICK_TEST_FAT_GONE:-}" = 1 ] && rm -rf "$TESTFAT"
 sync
-echo "Written in $(( $(date +%s) - START )) seconds. Reading it back to check ..."
-sleep 2
-compare; rc=$?
+if [ "$CHECKED" = 1 ]; then
+	echo "Written and read back in $(( $(date +%s) - START )) seconds."
+else
+	echo "Written in $(( $(date +%s) - START )) seconds. Reading it back to check ..."
+	sleep 2
+	compare; rc=$?
+fi
 if [ "$rc" != 0 ]; then
 	echo
 	echo "The stick did NOT check out (see above). It is left plugged in."

@@ -65,6 +65,12 @@ ok "padding after the last part: refused, nothing written" '[ $RC = 1 ] && grep 
 head -c $((SIZE / 2)) "$IMG.xz" > "$T/cut.img.xz"
 python3 "$HERE/stickio.py" size "$T/cut.img.xz" > "$T/out" 2>&1; RC=$?
 ok "an .xz file cut short gives an error, not a size" '[ $RC != 0 ]'
+cp "$IMG.xz" "$T/bad.img.xz"; printf 'XXXX' | dd of="$T/bad.img.xz" bs=1 seek=$(( $(wc -c < "$IMG.xz") / 2 )) conv=notrunc 2>/dev/null
+stick; run "$T/bad.img.xz"
+ok "an .xz file damaged in the middle: says it is the file, not the stick" '[ $RC = 1 ] && grep -q "THE IMAGE FILE IS DAMAGED" $T/out && ! grep -q "try another stick" $T/out'
+
+head -c $((SIZE / 2)) "$IMG" > "$T/half.img"; stick; run "$T/half.img"
+ok "an unpacked image cut to half its size: refused, nothing written" '[ $RC = 1 ] && grep -q "cut short" $T/out && [ "$(tr -d "\000" < $T/stick | wc -c)" -eq 0 ]'
 
 echo "C. the wrong name typed at the question"
 stick; ANSWER=no run "$IMG"
@@ -196,6 +202,7 @@ lsfacts() { echo "$1" | HY300_STICK_TEST_LSBLK=1 "$HERE/write-stick.sh"; }
 ok "the same stick, as a projector running Linux gave it, is a writable, removable USB disk" '[ "$(lsfacts "15401484288 1 0 usb    disk 0")" = "15401484288|yes|yes" ]'
 ok "that line marked read-only is not" '[ "$(lsfacts "15401484288 1 0 usb    disk 1" | cut -d"|" -f2)" = no ]'
 ok "that line without the removable mark is USB but not removable" '[ "$(lsfacts "15401484288 0 0 usb    disk 0" | cut -d"|" -f2,3)" = "yes|no" ]'
+ok "a USB backup drive (HOTPLUG says 1 for everything on USB) is not removable" '[ "$(lsfacts "250059350016 0 1 usb disk 0" | cut -d"|" -f2,3)" = "yes|no" ]'
 ok "one of its partitions is not (no transport is named, so the line is a word short)" '[ "$(lsfacts "1073741824 1 0  part 0" | cut -d"|" -f2,3)" = "no|no" ]'
 ok "a laptop's own disk is not" '[ "$(lsfacts "256060514304  0       0 nvme   disk  0" | cut -d"|" -f2,3)" = "no|no" ]'
 ok "a loop device is not" '[ "$(lsfacts "77586432  0       0      loop  1" | cut -d"|" -f2)" = no ]'
@@ -223,6 +230,7 @@ case "$*" in
 "list external physical") echo "/dev/disk4 (external, physical):";;
 esac
 SH
+printf '#!/bin/sh\ncase "$*" in *by-id/usb-Stick*) echo /dev/sda;; *) exec /usr/bin/readlink "$@";; esac\n' > "$B/readlink"
 chmod +x "$B"/*
 # from OS [disk]: only Enter is typed at the question, so the furthest it gets is "stopped"
 from() { FAKE_OS=$1 FAKE_INFO=$T/stickinfo PATH="$B:$PATH" "$HERE/write-stick.sh" "$IMG" ${2:+"$2"} > "$T/out" 2>&1 <<< ""; RC=$?; }
@@ -233,6 +241,8 @@ FAKE_MOUNTS='\n/boot/efi\n/boot\n/home\n'; from Linux sda
 ok "a system on btrfs: refused" 'refused "computer is using it"'
 from Linux
 ok "and not offered when no disk is named" '[ $RC = 1 ] && grep -q "no USB stick found" $T/out'
+from Linux /dev/disk/by-id/usb-Stick-0:0
+ok "the same disk named by its /dev/disk/by-id name: seen as the same disk, and refused" 'refused "computer is using it" && grep -q "refusing sda" $T/out'
 FAKE_MOUNTS='\n/boot\n/\n'; from Linux sda
 ok "an encrypted system: refused" 'refused "computer is using it"'
 FAKE_MOUNTS='\n/cdrom\n'; from Linux sda
