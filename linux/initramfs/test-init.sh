@@ -25,7 +25,7 @@ ifconfig() { :; }
 uname() { echo 6.18-test; }
 dmesg() { echo "kernel messages"; }
 watchdog() { rec "watchdog"; }
-devmem() { if [ $# = 3 ]; then rec "register $(printf 0x%x $(($1))) = $(printf 0x%08X $(($3)))"; printf '0x%08X\n' $(($3)) > "$BOX/reg.$(($1))"; else cat "$BOX/reg.$(($1))" 2>/dev/null || echo 0x00000000; fi; }
+devmem() { [ -e "$BOX/no-registers" ] && return 1; if [ $# = 3 ]; then rec "register $(printf 0x%x $(($1))) = $(printf 0x%08X $(($3)))"; printf '0x%08X\n' $(($3)) > "$BOX/reg.$(($1))"; else cat "$BOX/reg.$(($1))" 2>/dev/null || echo 0x00000000; fi; }
 udhcpc() { rec "udhcpc $2"; }
 readonly_now() { local d=${1##*/}; [ "$(cat "$BOX/ro/$d" 2>/dev/null)" = 1 ] || [ "$(cat "$BOX/ro/${d%p[0-9]*}" 2>/dev/null)" = 1 ]; }
 blockdev() {
@@ -35,7 +35,11 @@ blockdev() {
 }
 dd() {
 	local to a; for a in "$@"; do case "$a" in of=*) to=${a#of=};; esac; done
-	case "$to" in "$BOX"/dev/mmcblk*) readonly_now "$to" && { rec "REFUSED: ${to##*/} is read-only"; return 1; }; [ -e "$BOX/broken-storage" ] && return 1; rec "write ${to##*/}";; esac
+	case "$to" in "$BOX"/dev/mmcblk*) readonly_now "$to" && { rec "REFUSED: ${to##*/} is read-only"; return 1; }; [ -e "$BOX/broken-misc" ] && [ "${to##*/}" = mmcblk2p4 ] && return 1; rec "write ${to##*/}"
+		case "$to" in
+		*p4) command usleep 100000;;            # slow, so that anything that does not wait for it is caught
+		*p8) { [ -z "$(head -c 32 "$BOX/dev/mmcblk2p4" | tr -d '\0')" ] && [ ! -e "$BOX/stick/txupdate.zip" ]; } || rec "UNSAFE";;
+		esac;; esac
 	command dd "$@"
 }
 findfs() {
@@ -90,7 +94,7 @@ projector() {
 stick() {
 	local usb=$S/sys/devices/platform/ff300000.usb/usb1/1-1/block/sda; mkdir -p "$usb/sda1" "$usb/sda2"; ln -s "$usb/sda1" "$S/sys/class/block/sda1"; ln -s "$usb/sda2" "$S/sys/class/block/sda2"
 	: > "$S/dev/sda1"; head -c 4096 /dev/zero > "$S/dev/sda2"; printf '\x53\xef' | dd of="$S/dev/sda2" bs=1 seek=1080 conv=notrunc 2>/dev/null; printf HY300LINUX | dd of="$S/dev/sda2" bs=1 seek=1144 conv=notrunc 2>/dev/null
-	cp "$S/linux.img" "$S/stick/hy300-linux/linux-recovery.img"; cp "$S/linux.img" "$S/stick/hy300-linux/u3rec.img"; echo zip > "$S/stick/txupdate-pending.zip"
+	cp "$S/linux.img" "$S/stick/hy300-linux/linux-recovery.img"; echo zip > "$S/stick/txupdate-pending.zip"
 	cp "$S/stock.img" "$S/stick/hy300-linux/stock-recovery-AB12cd34.img"; (cd "$S/stick/hy300-linux" && sha256sum stock-recovery-AB12cd34.img > stock-recovery-AB12cd34.img.sha256)
 }
 pull() { rm -f "$S/sys/class/block/sda1" "$S/sys/class/block/sda2"; }
@@ -139,6 +143,7 @@ s02() {
 	sum B || {
 	ok "the boot message is cleared before anything else is written" '[ -z "$(now)" ] && [ "$(grep "^write" "$S/record" | head -n 1)" = "write mmcblk2p4" ]'
 	ok "the package is switched off, and Android has its recovery back" '[ -f "$S/stick/txupdate-pending.zip" ] && [ ! -e "$S/stick/txupdate.zip" ] && [ "$(recovery)" = android ] && ! restarted'
+	ok "both before anything goes into recovery" 'did "write mmcblk2p8" && ! did UNSAFE'
 	}
 }
 s03() {
@@ -242,7 +247,7 @@ s22() {
 	sum P || ok "internal storage that shows up late is made read-only as well" 'all_readonly && [ "$(recovery)" = android ]'
 }
 s23() {
-	projector; stick; message boot-recovery; : > "$S/broken-storage"; start 200
+	projector; stick; message boot-recovery; : > "$S/broken-misc"; start 200
 	sum Q || ok "a boot message that cannot be cleared: recovery is not touched, and the log says so" 'logged "NOT changed" && [ "$(recovery)" = linux ] && [ "$(cat "$S/run/recovery")" = linux ]'
 }
 s24() {
@@ -256,6 +261,19 @@ s25() {
 s26() {
 	projector; stick; mkdir -p "$S/mnt/root/var/log/hy300/boots"; echo 41 > "$S/mnt/root/var/log/hy300/boots/counter"; for n in 0012 0013 0041; do : > "$S/mnt/root/var/log/hy300/boots/boot-$n.log"; done; start 100
 	sum U || ok "the last 30 logs are kept" '[ "$(bootlog | grep "log$" | tr "\n" " ")" = "boot-0013.log boot-0041.log boot-0042.log last.log " ]'
+}
+
+s27() {
+	projector; stick; mv "$S/stick/txupdate-pending.zip" "$S/stick/txupdate.zip"; mv "$S/stick/hy300-linux/linux-recovery.img" "$S/stick/hy300-linux/another-name.img"; message boot-recovery; start 200
+	sum V || ok "a stick from another version is switched off, and its copy of Android's recovery is used" '[ ! -e "$S/stick/txupdate.zip" ] && [ "$(recovery)" = android ] && ! did UNSAFE'
+}
+s28() {
+	projector; stick; : > "$S/no-desktop-file"; start 100
+	sum W || ok "a Linux system without a desktop: it stays up" '! restarted && ! did desktop && [ "$(recovery)" = android ]'
+}
+s29() {
+	projector; stick; : > "$S/no-registers"; start 100
+	sum X || ok "registers that cannot be read do not stop the start" 'did desktop && ! restarted'
 }
 
 for f in $(declare -F | sed -n 's/^declare -f \(s[0-9][0-9]\)$/\1/p'); do

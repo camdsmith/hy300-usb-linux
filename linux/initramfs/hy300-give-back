@@ -50,7 +50,7 @@ fresh
 mkdir -p "$M"
 for dev in "$@"; do
 	mount -t vfat -o rw,noatime "$dev" "$M" 2>/dev/null || continue
-	[ -f "$M/hy300-linux/linux-recovery.img" ] && { MNT=$M; break; }
+	[ -d "$M/hy300-linux" ] && { MNT=$M; break; }
 	umount "$M"
 done
 [ -n "$MNT" ] || { say "no stick whose small partition can be read: recovery stays as it is"; end linux; }

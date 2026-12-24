@@ -167,11 +167,14 @@ log "USB socket: $(cat /sys/class/usb_role/*/role 2>/dev/null)"
 # register after it for the direction) and its controller has been sent its settings, at every start. The kernel's panel
 # driver does neither. The lamp is not touched.
 if grep -q "hy300,txcz" /proc/device-tree/compatible 2>/dev/null; then
-	level=0xff270000; direction=0xff270004; bit=$((1 << 22))
-	devmem $level 32 $(( $(devmem $level 32) & ~bit ))
-	devmem $direction 32 $(( $(devmem $direction 32) | bit ))
-	usleep 150000
-	devmem $level 32 $(( $(devmem $level 32) | bit ))
+	# (in a shell of its own: a register that cannot be read makes the arithmetic fail, and that ends the shell)
+	(
+		level=0xff270000; direction=0xff270004; bit=$((1 << 22))
+		devmem $level 32 $(( $(devmem $level 32) & ~bit ))
+		devmem $direction 32 $(( $(devmem $direction 32) | bit ))
+		usleep 150000
+		devmem $level 32 $(( $(devmem $level 32) | bit ))
+	)
 	txcz-panel init > /run/txcz-panel.txt 2>&1
 	log "panel: $(grep -E '^sent|^STOP|^after' /run/txcz-panel.txt | tr '\n' ' ')"
 fi
