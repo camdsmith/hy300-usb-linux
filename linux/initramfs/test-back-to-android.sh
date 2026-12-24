@@ -4,7 +4,9 @@
 # stand-in partitions. In a privileged Linux container that has busybox, from the repo root:
 #   docker run --rm --privileged --network none -v /dev:/dev -v "$PWD/linux:/src:ro" hy300-build:arm64 bash /src/initramfs/test-back-to-android.sh
 set -u
-T=/t; mkdir -p $T/bb $T/mnt; busybox --install -s $T/bb; pass=0; fail=0
+T=/t; mkdir -p $T/bb $T/mnt; pass=0; fail=0
+BBX=$(command -v busybox || ls /opt/busybox-arm64/usr/bin/busybox /opt/busybox-arm64/bin/busybox 2>/dev/null | head -n 1)     # (the build container keeps the projector's there)
+[ -n "$BBX" ] && "$BBX" --install -s $T/bb || { echo "needs a busybox that runs here"; exit 1; }
 ok() { if eval "$2"; then echo "  ok   $1"; pass=$((pass + 1)); else echo "  FAIL $1"; fail=$((fail + 1)); fi; }
 { printf 'ANDROID!stock'; head -c 262131 /dev/urandom; } > $T/stock.img
 { printf 'ANDROID!linux'; head -c 262131 /dev/urandom; } > $T/linux.img

@@ -378,6 +378,9 @@ scripts/test-write-stick.sh
 # the power cut before every single command
 docker run --rm --privileged --network none -v /dev:/dev -v "$PWD/linux:/src:ro" hy300-build:arm64 bash /src/usbinstall/test-rearm.sh
 
+# the startup script's own way back to Android when a start fails
+docker run --rm --privileged --network none -v /dev:/dev -v "$PWD/linux:/src:ro" hy300-build:arm64 bash /src/initramfs/test-back-to-android.sh
+
 # the same for installing on the projector's storage and going back to Android (a few minutes)
 docker run --rm --privileged -v /dev:/dev -v "$PWD/linux:/src:ro" debian:trixie bash /src/usbinstall/test-install.sh
 

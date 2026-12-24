@@ -19,7 +19,8 @@ ok() { if eval "$2"; then echo "  ok   $1"; pass=$((pass + 1)); else echo "  FAI
 printf '#!/bin/sh\nexit ${PIDOF_RC:-0}\n' > $T/bin/pidof
 printf '#!/bin/sh\nexit 0\n' > $T/bin/sleep
 chmod 755 $T/bin/*
-BB=""; if command -v busybox >/dev/null; then mkdir -p $T/bb; busybox --install -s $T/bb; BB=$T/bb; fi
+BBX=$(command -v busybox || ls /opt/busybox-arm64/usr/bin/busybox /opt/busybox-arm64/bin/busybox 2>/dev/null | head -n 1)     # (the build container keeps the projector's there)
+BB=""; if [ -n "$BBX" ] && "$BBX" true 2>/dev/null; then mkdir -p $T/bb; "$BBX" --install -s $T/bb; BB=$T/bb; fi
 echo "hy300-give-back runs with: ${BB:+busybox}${BB:-this system\'s sh and tools}" | sed "s#busybox$T/bb#busybox#"
 
 { printf 'ANDROID!stock'; head -c 262131 /dev/urandom; } > $T/stock.img      # Android's own recovery

@@ -22,7 +22,8 @@ stick)
 	# androidboot.storagemedia= is how the startup script knows the projector's own bootloader started it
 	APPEND="$APPEND androidboot.storagemedia=emmc androidboot.mode=normal"
 	wants=("stock profile" "session cap 0: none" "USB socket set to HOST" "lamp left off for the stick prompt" "no Debian root"
-		"USB stick root (label HY300LINUX): not found after 15s" "back to Android: no root filesystem on a USB stick")
+		"USB stick root (label HY300LINUX): not found after 15s" "back to Android: no root filesystem on a USB stick"
+		"recovery: the projector's boot message cannot be read" "recovery is not Android's own: Android has to repair it")
 	bads=("held at BROM download" "UDC=" "parking in MaskROM" "boot-mode register set to Loader" "gadget" "staying, log on the wall"
 		"misc boot message now" "nbd-client" "root from the laptop" "staying up for the desktop" "desktop starting");;
 desktop)
