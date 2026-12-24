@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 # The `recovery` partition image (our kernel + the TXCZ board's tree) that the stick package writes.
 #
-#   linux/usbinstall/make-u3-recovery.sh KERNEL_IMAGE DTB default|FIRST32MIB_DUMP OUT.img
+#   linux/usbinstall/make-recovery.sh KERNEL_IMAGE DTB default|FIRST32MIB_DUMP OUT.img
 #
-#   KERNEL_IMAGE      the desk3 Image (RELOCATABLE; the same build that runs in RAM by kexec)
-#   DTB               the TXCZ board's tree (out/linux-desk3/rk3326-hy300-unit3.dtb), raw in `second`
+#   KERNEL_IMAGE      out/kernel/Image
+#   DTB               the TXCZ board's tree (out/kernel/rk3326-hy300-txcz.dtb), raw in `second`
 #   default           the TXCZ firmware's own `boot` header values (kernel 0x10008000, ramdisk 0x11000000,
 #                     second 0x10f00000, tags 0x10000100, os_version 0x18000167), read from a projector
 #   FIRST32MIB_DUMP   or a dump of a projector's first 32 MiB: its `boot` header at LBA 51200
@@ -20,7 +20,7 @@ K=$1; DTB=$2; V32=$3; OUT=$4
 PART=113246208
 [ "$(head -c 4 "$DTB" | xxd -p)" = d00dfeed ] || { echo "$DTB is not a device tree blob"; exit 1; }
 [ "$(dd if="$K" bs=1 skip=56 count=4 2>/dev/null)" = "ARMd" ] || { echo "$K is not an arm64 Image"; exit 1; }
-fdtget "$DTB" / compatible | grep -qw "hy300,txcz-unit3" || { echo "$DTB is not unit 3's tree"; exit 1; }
+fdtget "$DTB" / compatible | grep -qw "hy300,txcz-unit3" || { echo "$DTB is not the TXCZ board's tree"; exit 1; }
 [ "$(fdtget -t x "$DTB" /syscon@ff010000/reboot-mode mode-recovery)" = 5242c303 ] || { echo "$DTB: no mode-recovery 0x5242c303"; exit 1; }
 W=$(mktemp -d); trap 'rm -rf "$W"' EXIT
 mkdir -p "$W/img"

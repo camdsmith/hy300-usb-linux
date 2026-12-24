@@ -4,7 +4,7 @@
 #   scripts/make-stick-image.sh STICK_DIR ROOT_EXT4 OUT.img
 #
 #   STICK_DIR  the folder from linux/usbinstall/make-stickboot.sh (txupdate.zip, hy300-linux/, README)
-#   ROOT_EXT4  the Linux root filesystem (ext4, label HY300LINUX) from linux/rootfs/build-rootfs-stick.sh
+#   ROOT_EXT4  the Linux root filesystem (ext4, label HY300LINUX) from linux/rootfs/build-rootfs.sh
 #
 # Layout (MBR, so Android, its stock recovery and Linux all read it):
 #   p1  LBA 2048, 1 GiB, FAT32 "HY300STICK": the package, plus room for each projector's saved recovery

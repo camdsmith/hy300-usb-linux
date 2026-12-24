@@ -18,7 +18,7 @@
  *   - nothing here is a driver the vendor U-Boot has (no pwm-backlight, no regulator, no
  *     PMIC, no "simple-panel", no display route), so U-Boot drives no pin from this tree.
  *
- * Do no harm, as on the Q2707 trees: no PMIC, no cpufreq/OPP, no cpuidle; the clock controllers
+ * Do no harm: no PMIC, no cpufreq/OPP, no cpuidle; the clock controllers
  * keep what the bootloader set (assigned-clocks removed). The CPU supply (vdd_arm, a PWM
  * regulator on PWM0 = GPIO0_B7) and PWM0 are never touched. One regulator and one io-domains
  * entry are here, both copied from the vendor tree and neither switching anything: the fixed
@@ -62,8 +62,8 @@
 
 	chosen {
 		stdout-path = "serial2:1500000n8";
-		/* U-Boot replaces this with its merged line, and the kernel (CMDLINE_FORCE,
-		 * linux/stock.fragment) ignores both; kept identical to that CMDLINE for the record. */
+		/* U-Boot replaces this with its own line, and the kernel ignores both: its command
+		 * line is built in (CMDLINE_FORCE, linux/kernel.fragment). */
 		bootargs = "console=tty0 console=ttyAMA0 console=ttyS2,1500000n8 clk_ignore_unused pd_ignore_unused rdinit=/init loglevel=7 panic=10 cpuidle.off=1 hy300.cap=0 hy300.boot=stock";
 	};
 
@@ -90,7 +90,7 @@
 	 * The lamp (LED light source). No label and no reference on purpose: gpio-backlight
 	 * starts off only when the node has no phandle and no default-on (with a phandle it
 	 * would keep whatever level the pin reads). It probes with brightness 1 and power off.
-	 * On by hand only, with the fan running (as on the Q2707 board):
+	 * On by hand only, with the fan running:
 	 *   echo 0 > /sys/class/backlight/lamp/bl_power     # lamp on
 	 *   echo 4 > /sys/class/backlight/lamp/bl_power     # lamp off
 	 */
@@ -123,7 +123,7 @@
 	 * bus-format 0x1011 (= vesa-24), 1024x600, 40.26 MHz; the same mode the stock U-Boot
 	 * recorded in /display-subsystem/route/route-lvds (1024x600, 40260 kHz, sync ends 1064 /
 	 * 612). No rockchip,cmd-type and no init sequence in the tree, and this board's U-Boot has
-	 * no hard-coded panel words (the Q2707 board's has). But its vendor kernel sends 26 command
+	 * no hard-coded panel words. But its vendor kernel sends 26 command
 	 * blocks to the panel controller (sleep out, gamma ...) from code TXCZ added to
 	 * panel_simple_probe, over GPIO2_A1/A2/A3 (cs/clock/data) with GPIO3_C5 (controller reset)
 	 * and GPIO3_B7 (strobe). Without them the panel stays dark. /bin/u3lcd replays that
@@ -201,7 +201,7 @@
  * setting, 4-bit gave CRC errors (-84) on every data read and only 1-bit at 25 MHz worked
  * (about 20 Mbit/s of Wi-Fi). With the group set to 1.8 V (&io_domains below) the vendor's own
  * mode works: 4-bit, SDR104 at 100 MHz, no errors, about 50 Mbit/s measured. The two go
- * together: this node needs a kernel with ROCKCHIP_IODOMAIN (linux/desk3.fragment).
+ * together: this node needs a kernel with ROCKCHIP_IODOMAIN (linux/kernel.fragment).
  */
 &sdio {
 	bus-width = <4>;
@@ -259,7 +259,7 @@
 	/delete-property/ cpu-idle-states;
 };
 
-/* Always-on in px30.dtsi; not needed (as on the Q2707 board). */
+/* Always-on in px30.dtsi; not needed. */
 &vpu {
 	status = "disabled";
 };

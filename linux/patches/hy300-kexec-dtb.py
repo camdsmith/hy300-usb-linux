@@ -3,14 +3,13 @@
 
     python3 -I hy300-kexec-dtb.py /path/to/linux-6.18.x       exit 0 = patched (or already)
 
-The desktop kernel (desk3) is started by kexec from a small kernel the
-boot ROM loads, and arm64's kexec_file_load always hands the next kernel a copy of the running
-kernel's boot FDT, so every device tree change (Wi-Fi, memory size) would need a new boot-ROM payload
-and a mains cycle. With this patch, an initrd file that is a valid FDT (magic d00dfeed, header
+This is for trying a new kernel and device tree from RAM, with nothing written to the projector.
+arm64's kexec_file_load always hands the next kernel a copy of the running kernel's device tree, so on
+its own it cannot try a changed one. With this patch, an initrd file that is a valid FDT (magic d00dfeed, header
 checks, size within the file) becomes the base tree instead, and no initrd is passed on (the
-desk kernels carry their initramfs built in). Any other initrd behaves exactly as before.
+kernels here carry their initramfs built in). Any other initrd behaves exactly as before.
 /bin/kexecboot only passes a tree when the running kernel's command line says hy300.kexecdtb=1
-(desk3.fragment), i.e. when this patch is in it.
+(linux/kernel.fragment), i.e. when this patch is in it.
 Every edit must find its anchor exactly once, or the build stops.
 """
 import os

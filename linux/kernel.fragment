@@ -1,68 +1,310 @@
-# HY300, kernel v1: arm64 defconfig, then these lines, applied with
-# scripts/config. build.sh re-reads every line with `scripts/config --state`
-# after olddefconfig and fails the build on any disagreement, so a line that
-# Kconfig silently dropped cannot pass.
+# The kernel's options: `make tinyconfig`, then these lines, applied with the kernel's own
+# scripts/config (linux/build.sh does it). After `make olddefconfig` the build reads every line
+# back and stops if the result disagrees, so an option that was dropped cannot slip through.
 #
-# Format: one action per line, "enable NAME", "disable NAME" or
-# "set-str NAME VALUE". Comments and blank lines are ignored.
+# "enable NAME", "disable NAME", "set-str NAME TEXT", "set-val NAME NUMBER". tinyconfig starts with
+# almost everything off, so most lines switch something on. The "disable" lines switch off things
+# that turn themselves on once their menu appears.
 
-# --- Nothing that can change a voltage or a frequency -----------------------
+# --- the processor: arm64, RK3326 (PX30 family), 4 cores ----------------------------------------
+enable ARM64
+enable SMP
+enable HOTPLUG_CPU
+set-val NR_CPUS 4
+# 48-bit addresses: the Cortex-A35 has no 52-bit ones
+enable ARM64_VA_BITS_48
+disable ARM64_VA_BITS_52
+# the bootloader puts the kernel at 0x00280000 whatever its header says, so it must move itself
+enable RELOCATABLE
+enable OF
+enable ARM_PSCI_FW
+enable ARM_GIC
+enable ARM_ARCH_TIMER
+enable ARCH_ROCKCHIP
+enable ROCKCHIP_TIMER
+enable COMMON_CLK
+enable COMMON_CLK_ROCKCHIP
+enable CLK_PX30
+disable CLK_RK3308
+disable CLK_RK3328
+disable CLK_RK3368
+disable CLK_RK3399
+disable CLK_RK3528
+disable CLK_RK3562
+disable CLK_RK3568
+disable CLK_RK3576
+disable CLK_RK3588
+enable PINCTRL_ROCKCHIP
+enable GPIOLIB
+enable GPIO_ROCKCHIP
+# no /dev/gpiochipN: programs must not drive pins directly
+disable GPIO_CDEV
+enable MFD_SYSCON
+enable PM
+enable ROCKCHIP_PM_DOMAINS
+enable RESET_CONTROLLER
+enable ARM_AMBA
+enable DMADEVICES
+enable PL330_DMA
+
+# --- voltages and speeds: left as the bootloader set them -----------------------------------------
+# The processor stays at the bootloader's speed and voltage. There is no driver for a power chip.
+disable CPU_FREQ
+disable CPU_IDLE
+disable ARM_PSCI_CPUIDLE
+disable ARM_PSCI_CPUIDLE_DOMAIN
+disable ARM_SCMI_PROTOCOL
+disable MFD_RK8XX
 disable MFD_RK8XX_I2C
 disable MFD_RK8XX_SPI
 disable REGULATOR_RK808
-disable ROCKCHIP_IODOMAIN
-disable CPU_FREQ
-# CPU_IDLE, PM_DEVFREQ and ARM_SCMI_PROTOCOL are selected by other platforms in
-# defconfig and cannot be switched off without pruning it (the build's config
-# check catches all three). They are frameworks that only act
-# through drivers bound to device-tree nodes, and none of those nodes is
-# enabled here. The one driver that would act on its own is switched off:
-disable ARM_PSCI_CPUIDLE
-disable ARM_PSCI_CPUIDLE_DOMAIN
+# simple on/off supplies only (the Wi-Fi module's switch)
+enable REGULATOR
+enable REGULATOR_FIXED_VOLTAGE
+# The one exception: the pins of the Wi-Fi chip's bus run at 1.8 V on this board, and this driver
+# tells the processor so. The device tree names that one group and nothing else, and the build checks
+# it (check_pinvolt.py). Without it the bus works on one data line only.
+enable ROCKCHIP_IODOMAIN
 
-# --- Console over USB on the projector's own socket --------------------------
-enable CONFIGFS_FS
-enable USB_GADGET
-enable USB_DWC2
-enable USB_DWC2_DUAL_ROLE
-enable USB_ROLE_SWITCH
-enable PHY_ROCKCHIP_INNO_USB2
-enable USB_LIBCOMPOSITE
-enable USB_CONFIGFS
-enable USB_CONFIGFS_ACM
-enable USB_CONFIGFS_NCM
-# No mass storage: exporting the eMMC to the host computer's desktop
-# is exactly what must not happen. The backup streams over the ACM console.
-disable USB_CONFIGFS_MASS_STORAGE
-enable IPV6
-
-# --- Getting back to fastboot or Loader without touching storage -------------
+# --- restarting into Android, recovery or the bootloader ------------------------------------------
 enable POWER_RESET
 enable REBOOT_MODE
 enable SYSCON_REBOOT_MODE
 
-# --- A watchdog U-Boot may have left running is pinged, never started --------
-enable WATCHDOG
-enable DW_WATCHDOG
-enable WATCHDOG_HANDLE_BOOT_ENABLED
+# --- messages and consoles ------------------------------------------------------------------------
+enable PRINTK
+enable PRINTK_TIME
+enable BUG
+enable TTY
+enable UNIX98_PTYS
+disable LEGACY_PTYS
+enable SERIAL_8250
+enable SERIAL_8250_CONSOLE
+enable SERIAL_8250_DW
+enable MAGIC_SYSRQ
+# QEMU's serial port, for the desk test (linux/qemu-smoke.sh); the board has none like it
+enable SERIAL_AMBA_PL011
+enable SERIAL_AMBA_PL011_CONSOLE
 
-# --- Evidence: config, clocks, raw memory reads (vendor device tree) --------
+# --- what the startup script, BusyBox and Debian need ---------------------------------------------
+enable EXPERT
+enable MULTIUSER
+enable BINFMT_ELF
+enable BINFMT_SCRIPT
+enable FUTEX
+enable EPOLL
+enable SIGNALFD
+enable TIMERFD
+enable EVENTFD
+enable POSIX_TIMERS
+enable HIGH_RES_TIMERS
+enable AIO
+enable FILE_LOCKING
+enable ADVISE_SYSCALLS
+enable MEMBARRIER
+enable SYSVIPC
+enable POSIX_MQUEUE
+enable FHANDLE
+enable INOTIFY_USER
+enable CROSS_MEMORY_ATTACH
+enable SECCOMP
+enable SECCOMP_FILTER
+enable PROC_FS
+enable PROC_SYSCTL
+disable PROC_PAGE_MONITOR
+enable SYSFS
+enable DEVTMPFS
+enable DEVTMPFS_MOUNT
+enable SHMEM
+enable TMPFS
+# the startup script reads the watchdog and restart-mode registers, which drivers own
+enable DEVMEM
+enable STRICT_DEVMEM
+disable IO_STRICT_DEVMEM
+disable SWAP
+# for finding faults: /proc/config.gz and /sys/kernel/debug
 enable IKCONFIG
 enable IKCONFIG_PROC
 enable DEBUG_FS
-enable DEVMEM
-enable STRICT_DEVMEM
-enable ROCKCHIP_THERMAL
+disable BLK_DEBUG_FS
 
-# --- Boot from an embedded initramfs; no modules needed ----------------------
+# --- the startup system, built into the kernel ----------------------------------------------------
 enable BLK_DEV_INITRD
-enable DEVTMPFS
-enable DEVTMPFS_MOUNT
 set-str INITRAMFS_SOURCE /build/initramfs.list
+enable RD_GZIP
+enable INITRAMFS_COMPRESSION_GZIP
+disable INITRAMFS_COMPRESSION_NONE
+disable RD_BZIP2
+disable RD_LZMA
+disable RD_XZ
+disable RD_LZO
+disable RD_LZ4
+disable RD_ZSTD
 
-# --- The safety arguments cannot be lost to U-Boot's bootargs -----------------
-# FORCE: the kernel ignores whatever the bootloader passes and uses only this.
-# console=ttyAMA0 is there for the QEMU desk test; the board has no such port.
+# --- the kernel's command line: this one, whatever the bootloader passes --------------------------
+# memtest=1 tests the memory at every start and sets a bad area aside. The hy300.* words are for
+# linux/initramfs/init, which explains them.
 enable CMDLINE_FORCE
-set-str CMDLINE console=ttyAMA0 console=ttyS2,1500000n8 clk_ignore_unused pd_ignore_unused rdinit=/init loglevel=7 panic=5 cpuidle.off=1 hy300.cap=240
-enable MAGIC_SYSRQ
+disable CMDLINE_FROM_BOOTLOADER
+enable MEMTEST
+set-str CMDLINE console=tty0 console=ttyAMA0 console=ttyS2,1500000n8 clk_ignore_unused pd_ignore_unused rdinit=/init loglevel=7 panic=5 cpuidle.off=1 hy300.cap=3600 hy300.nbd=1 hy300.kexecdtb=1 hy300.nobcb=1 memtest=1
+
+# --- starting another kernel from RAM, to try it without writing it --------------------------------
+enable KEXEC_FILE
+
+# --- modules: the Wi-Fi, Bluetooth and HDMI input drivers are built outside the kernel -------------
+enable MODULES
+enable MODULE_UNLOAD
+enable FW_LOADER
+
+# --- heat and the watchdog ------------------------------------------------------------------------
+enable THERMAL
+enable THERMAL_OF
+enable ROCKCHIP_THERMAL
+enable WATCHDOG
+enable DW_WATCHDOG
+enable WATCHDOG_HANDLE_BOOT_ENABLED
+# The kernel keeps a running watchdog fed only until the startup script takes it over, for at most
+# 60 s: a kernel that hangs before that is still restarted.
+set-val WATCHDOG_OPEN_TIMEOUT 60
+
+# --- storage and filesystems ----------------------------------------------------------------------
+enable BLOCK
+enable BLK_DEV
+enable MMC
+enable MMC_BLOCK
+set-val MMC_BLOCK_MINORS 32
+enable MMC_DW
+enable MMC_DW_PLTFM
+enable MMC_DW_ROCKCHIP
+disable IOSCHED_BFQ
+disable MQ_IOSCHED_DEADLINE
+disable MQ_IOSCHED_KYBER
+# power sequence: for the Wi-Fi module only, never a reset of the internal storage
+enable PWRSEQ_SIMPLE
+disable PWRSEQ_EMMC
+enable SCSI
+enable BLK_DEV_SD
+enable BLK_DEV_LOOP
+enable BLK_DEV_NBD
+enable MSDOS_PARTITION
+enable EFI_PARTITION
+enable PARTITION_ADVANCED
+enable EXT4_FS
+enable EXT4_USE_FOR_EXT2
+enable FAT_FS
+enable VFAT_FS
+enable EXFAT_FS
+enable NLS
+enable NLS_CODEPAGE_437
+enable NLS_ISO8859_1
+enable NLS_UTF8
+
+# --- the USB socket: a host for the stick, a hub, keyboard, mouse and network adapters --------------
+enable USB_SUPPORT
+enable USB
+enable USB_DWC2
+enable USB_DWC2_DUAL_ROLE
+disable USB_DWC2_PERIPHERAL
+disable USB_DWC2_HOST
+enable USB_ROLE_SWITCH
+enable EXTCON
+enable PHY_ROCKCHIP_INNO_USB2
+enable USB_STORAGE
+enable HID_SUPPORT
+enable HID
+enable HID_GENERIC
+enable USB_HID
+enable USB_NET_DRIVERS
+enable USB_USBNET
+enable USB_NET_CDCETHER
+enable USB_NET_CDC_NCM
+enable USB_NET_AX8817X
+enable USB_NET_AX88179_178A
+enable USB_RTL8152
+# and a device, for a console and a network link to a computer
+enable USB_GADGET
+enable CONFIGFS_FS
+enable USB_LIBCOMPOSITE
+enable USB_CONFIGFS
+enable USB_CONFIGFS_ACM
+enable USB_CONFIGFS_NCM
+# the internal storage must never show up as a disk on a computer
+disable USB_CONFIGFS_MASS_STORAGE
+
+# --- network, Wi-Fi and Bluetooth ------------------------------------------------------------------
+enable NET
+enable UNIX
+enable INET
+enable IPV6
+enable PACKET
+enable NETDEVICES
+enable WIRELESS
+enable CFG80211
+enable RFKILL
+enable BT
+# the Wi-Fi driver uses a helper that comes with this
+enable RTC_CLASS
+
+# --- the picture: display controller, LVDS panel, lamp, graphics chip -----------------------------
+enable VT
+enable VT_CONSOLE
+enable DRM
+enable DRM_ROCKCHIP
+enable ROCKCHIP_VOP
+enable ROCKCHIP_LVDS
+enable PHY_ROCKCHIP_INNO_DSIDPHY
+enable DRM_PANEL_LVDS
+enable DRM_FBDEV_EMULATION
+enable FB_DEVICE
+enable FRAMEBUFFER_CONSOLE
+enable LOGO
+enable LOGO_LINUX_CLUT224
+enable IOMMU_SUPPORT
+enable ROCKCHIP_IOMMU
+enable BACKLIGHT_CLASS_DEVICE
+enable BACKLIGHT_GPIO
+# panfrost, for the Mali-G31. The device tree gives it no table of speeds, so it stays at the one the
+# bootloader set.
+enable PM_DEVFREQ
+enable DRM_PANFROST
+
+# --- keyboard, mouse and the remote control --------------------------------------------------------
+enable INPUT_EVDEV
+enable INPUT_MISC
+enable INPUT_UINPUT
+enable MEDIA_SUPPORT
+enable RC_CORE
+enable RC_DECODERS
+enable IR_NEC_DECODER
+enable RC_DEVICES
+enable IR_GPIO_CIR
+enable LIRC
+
+# --- the HDMI input --------------------------------------------------------------------------------
+# The RK628F chip turns HDMI into camera data for the processor's camera interface. The receiving side
+# is here; the chip's own driver is a module (linux/hdmiin/).
+enable MEDIA_CAMERA_SUPPORT
+enable MEDIA_PLATFORM_SUPPORT
+enable V4L_PLATFORM_DRIVERS
+enable MEDIA_CONTROLLER
+enable VIDEO_V4L2_SUBDEV_API
+enable V4L2_FWNODE
+enable VIDEO_ROCKCHIP_ISP1
+enable PHY_ROCKCHIP_INNO_CSIDPHY
+enable HDMI
+
+# --- sound: the built-in speaker ------------------------------------------------------------------
+enable SOUND
+enable SND
+enable SND_SOC
+enable SND_SOC_ROCKCHIP_I2S
+enable SND_SIMPLE_CARD
+enable SND_SOC_ES7134
+
+# --- the tilt sensor (an STK8327, which answers to the STK8BA50 driver) ----------------------------
+enable I2C
+enable I2C_CHARDEV
+enable I2C_RK3X
+enable IIO
+enable STK8BA50

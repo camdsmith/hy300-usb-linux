@@ -48,11 +48,11 @@ The BT.1120 variant of the driver (`rk628_bt1120_v4l2.c`) is left out; this boar
 own, after a kernel build (`STEPS=kernel ./build-all.sh`):
 
 ```sh
-linux/hdmiin/build.sh        # gives out/linux-desk3/hdmiin/rk628-hdmiin.ko
+linux/hdmiin/build.sh        # gives out/kernel/hdmiin/rk628-hdmiin.ko
 ```
 
-The kernel side is already in the tree and the configuration (`linux/desk3.fragment`,
-`linux/dts/rk3326-hy300-unit3.dts`): the camera interface (`rkisp1`), its CSI D-PHY, and the
+The kernel side is already in the tree and the configuration (`linux/kernel.fragment`,
+`linux/dts/rk3326-hy300-txcz.dts`): the camera interface (`rkisp1`), its CSI D-PHY, and the
 chip's node on I2C bus 2 at address 0x50.
 
 ## Using it on the projector

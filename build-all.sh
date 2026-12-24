@@ -71,26 +71,26 @@ run() {
 }
 
 if has kernel; then
-	say "1/5 kernel and device trees (Linux 6.18.65, signature checked)"
-	VARIANT=desk3 linux/build-docker.sh
+	say "1/5 kernel and device tree (Linux 6.18.65, signature checked)"
+	linux/build-docker.sh
 fi
-[ -f "$OUT/linux-desk3/Image" ] || die "no kernel in out/linux-desk3 (run the kernel step)"
+[ -f "$OUT/kernel/Image" ] || die "no kernel in out/kernel (run the kernel step)"
 
 if has wifi; then
 	say "2/5 Seekwave SWT6621S Wi-Fi/Bluetooth modules and firmware"
 	fetch "https://api.github.com/repos/retro98boy/swt6621s/tarball/$SWT_COMMIT" "$SWT_SHA" "$SWT_TAR"
-	VARIANT=desk3 linux/wifi/build-swt6621s.sh "$SWT_TAR"
+	linux/wifi/build-swt6621s.sh "$SWT_TAR"
 	say "2/5 (second part) HDMI input driver"
-	VARIANT=desk3 linux/hdmiin/build.sh
+	linux/hdmiin/build.sh
 	# which kernel build these modules belong to: the rootfs step checks it
-	sha "$OUT/linux-desk3/Image" > "$OUT/linux-desk3/modules-built-for"
+	sha "$OUT/kernel/Image" > "$OUT/kernel/modules-built-for"
 fi
 
 if has rootfs; then
 	say "3/5 Debian 13 root filesystem with Xfce (arm64)"
-	[ -d "$OUT/linux-desk3/wifi" ] || die "no Wi-Fi modules in out/linux-desk3/wifi (run the wifi step)"
-	[ "$(cat "$OUT/linux-desk3/modules-built-for" 2>/dev/null)" = "$(sha "$OUT/linux-desk3/Image")" ] ||
-		die "the Wi-Fi and HDMI modules in out/linux-desk3 were built for another kernel build: run the wifi step after the kernel step"
+	[ -d "$OUT/kernel/wifi" ] || die "no Wi-Fi modules in out/kernel/wifi (run the wifi step)"
+	[ "$(cat "$OUT/kernel/modules-built-for" 2>/dev/null)" = "$(sha "$OUT/kernel/Image")" ] ||
+		die "the Wi-Fi and HDMI modules in out/kernel were built for another kernel build: run the wifi step after the kernel step"
 	if [ "$NATIVE_ARM" = 0 ]; then
 		[ "$(docker run --rm --platform linux/arm64 "$BASE" uname -m 2>/dev/null)" = aarch64 ] ||
 			die "this x86-64 host cannot run arm64 containers: install qemu-user-static (binfmt), then run again"
@@ -106,11 +106,11 @@ if has rootfs; then
 	fi
 	# the HDMI input driver goes in if the wifi step built it
 	HDMI_MOUNT=()
-	[ ! -f "$OUT/linux-desk3/hdmiin/rk628-hdmiin.ko" ] || HDMI_MOUNT=(-v "$OUT/linux-desk3/hdmiin:/hdmiin:ro")
+	[ ! -f "$OUT/kernel/hdmiin/rk628-hdmiin.ko" ] || HDMI_MOUNT=(-v "$OUT/kernel/hdmiin:/hdmiin:ro")
 	docker run --rm --privileged --platform linux/arm64 -v "$TOP/linux/rootfs:/src:ro" -v "$OUT/rootfs:/out" \
 		${WIFI_MOUNT[@]+"${WIFI_MOUNT[@]}"} ${HDMI_MOUNT[@]+"${HDMI_MOUNT[@]}"} \
-		-v "$OUT/linux-desk3/wifi:/wifi:ro" -e SRC_REV="$REV" ${AUTHKEY:+-e AUTHKEY} -e HU="$HU" -e HG="$HG" \
-		hy300-build:arm64 bash -c 'rc=0; bash /src/build-rootfs-stick.sh || rc=$?; chown -R "$HU:$HG" /out 2>/dev/null || true; exit $rc'
+		-v "$OUT/kernel/wifi:/wifi:ro" -e SRC_REV="$REV" ${AUTHKEY:+-e AUTHKEY} -e HU="$HU" -e HG="$HG" \
+		hy300-build:arm64 bash -c 'rc=0; bash /src/build-rootfs.sh || rc=$?; chown -R "$HU:$HG" /out 2>/dev/null || true; exit $rc'
 	(cd "$OUT/rootfs" && { sha256sum -c SHA256SUMS 2>/dev/null || shasum -a 256 -c SHA256SUMS; })
 	rm -f "$OUT/rootfs/root.ext4.gz"      # not used by the stick image; saves a gigabyte
 	# An image with your own key or Wi-Fi settings in it is private: say so in BUILD-INFO.txt.
@@ -131,7 +131,7 @@ if has package; then
 	run "$TAG" "set -e
 		s=\$(openssl x509 -in out/keys/testkey.x509.pem -noout -serial)
 		[ \"\$s\" = serial=$CERT_SERIAL ] || { echo \"certificate \$s is not the firmware's ($CERT_SERIAL)\"; exit 1; }
-		linux/usbinstall/make-u3-recovery.sh out/linux-desk3/Image out/linux-desk3/rk3326-hy300-unit3.dtb default out/u3rec.img
+		linux/usbinstall/make-recovery.sh out/kernel/Image out/kernel/rk3326-hy300-txcz.dtb default out/u3rec.img
 		rm -rf out/stickboot
 		HY300_OTA_KEY=out/keys/testkey.pk8 HY300_OTA_CERT=out/keys/testkey.x509.pem \
 			linux/usbinstall/make-stickboot.sh out/stickboot out/u3rec.img"
@@ -154,8 +154,8 @@ if has image; then
 			echo "PRIVATE IMAGE, do not share: it carries $(paste -sd, "$OUT/rootfs/PRIVATE" | sed 's/,/ and /')"
 		echo "image (uncompressed)   $IMG_SHA  hy300-usb-linux.img"
 		echo "image (xz)             $(sha "$OUT/hy300-usb-linux.img.xz")  hy300-usb-linux.img.xz"
-		echo "kernel Image           $(sha "$OUT/linux-desk3/Image")"
-		echo "TXCZ device tree       $(sha "$OUT/linux-desk3/rk3326-hy300-unit3.dtb")"
+		echo "kernel Image           $(sha "$OUT/kernel/Image")"
+		echo "TXCZ device tree       $(sha "$OUT/kernel/rk3326-hy300-txcz.dtb")"
 		echo "recovery image         $(sha "$OUT/u3rec.img")  u3rec.img"
 		echo "txupdate.zip           $(sha "$OUT/stickboot/stick/txupdate.zip")"
 		echo "reboot-recovery        $(sha "$OUT/stickboot/stick/hy300-linux/reboot-recovery")"

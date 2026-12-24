@@ -225,7 +225,7 @@ The steps, in order. `STEPS="kernel wifi rootfs package image"` runs only the on
 
 | Step | What it builds |
 |---|---|
-| `kernel` | Linux 6.18.65 with the small patches in `linux/patches/`, and the device trees |
+| `kernel` | Linux 6.18.65 with the small patches in `linux/patches/`, and the device tree for the TXCZ board |
 | `wifi` | The Seekwave SWT6621S Wi-Fi and Bluetooth driver and its firmware, from [retro98boy/swt6621s](https://github.com/retro98boy/swt6621s) |
 | `rootfs` | Debian 13 (arm64) with the Xfce desktop, plus the settings and tools in `linux/rootfs/overlay/` |
 | `package` | The image that goes into `recovery` (the kernel and the TXCZ device tree as an Android boot image), and the signed `txupdate.zip` |
@@ -280,8 +280,9 @@ stand-in checks on either.
 ### Testing without a projector
 
 ```sh
-# the kernel's startup paths under QEMU (needs qemu-system-aarch64 on the host)
-CAP_TOKEN=hy300.cap=3600 QEMU_TEST=u3stick linux/qemu-smoke.sh out/linux-desk3/Image
+# the kernel and its startup script under QEMU (needs qemu-system-aarch64 on the host)
+linux/qemu-smoke.sh stick out/kernel/Image
+linux/qemu-smoke.sh desktop out/kernel/Image
 
 # the package script against stand-in partitions. It needs an Android recovery image of your own
 # projector as stock.img and an older recovery image of this project as old.img (neither is in the repo).
@@ -310,17 +311,13 @@ this repository.
 
 ## What's in the repository
 
-The file names come from the test projectors. "unit3" is the TXCZ board this guide is about.
-"unit2" is a different RK3326 HY300 board (Q2707), which this guide does not cover.
-
 | Path | What it is |
 |---|---|
 | `build-all.sh` | the whole build, one command |
-| `linux/build.sh`, `linux/build-docker.sh`, `linux/*.fragment` | the kernel build (runs in Docker) |
-| `linux/dts/rk3326-hy300-unit3.dts` | the device tree for the TXCZ board |
-| `linux/dts/rk3326-hy300-unit2*.dts` | device trees for the Q2707 board |
+| `linux/build-docker.sh`, `linux/build.sh`, `linux/kernel.fragment` | the kernel build (runs in Docker) and the kernel's options |
+| `linux/dts/rk3326-hy300-txcz.dts` | the device tree for the TXCZ board; `linux/dtb-allowlist.txt`, `check_dtb.py` and `check_pinvolt.py` stop the build if it switches on anything it should not |
 | `linux/patches/` | small kernel patches (RK3326S temperature sensor, display, kexec) |
-| `linux/initramfs/init` | the startup script: USB, the stick, the root filesystem, the desktop, the safety limits |
+| `linux/initramfs/init` | the startup script: USB, the stick, the root filesystem, the desktop, the safety limits. It still holds other ways of starting from the project's early days (over a USB cable, from an SD card, on a sister board), which the stick does not use |
 | `linux/rootfs/` | builds the Debian system; `overlay/` holds the desktop settings and tools (`hy300-wifi`, `hy300-install`, `hy300-android`, `hy300-hdmi`, `hy300-tilt`, the remote's key map) |
 | `linux/usbinstall/` | the stick package: `hy300-stickboot.sh` (runs in the stock recovery), `reboot-recovery.c`, the builders and a desk test |
 | `linux/wifi/` | builds the Seekwave Wi-Fi and Bluetooth driver |

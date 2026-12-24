@@ -5,14 +5,14 @@
 #   linux/usbinstall/make-stickboot.sh OUTDIR RECOVERY_IMG
 #
 # RECOVERY_IMG: our kernel + the TXCZ tree as an Android boot image padded to the recovery partition
-# (linux/usbinstall/make-u3-recovery.sh). The package is generic: no serial number or recovery checksum of one
+# (linux/usbinstall/make-recovery.sh). The package is generic: no serial number or recovery checksum of one
 # projector in the package; on first use it saves that projector's own recovery onto the stick.
 #
 # OUTDIR/stick/:
 #   txupdate.zip                           signed (the public Rockchip test key the stock recovery trusts);
 #                                          update-binary = hy300-stickboot.sh with the values below pinned
 #   hy300-linux/u3rec.img                  our kernel + the TXCZ board tree as an Android boot image, padded
-#                                          to the `recovery` partition (linux/usbinstall/make-u3-recovery.sh)
+#                                          to the `recovery` partition (linux/usbinstall/make-recovery.sh)
 #   hy300-linux/reboot-recovery            static arm64: RESTART2 "recovery" (no AOSP init, no misc)
 #   SHA256SUMS
 set -euo pipefail

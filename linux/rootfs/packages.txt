@@ -1,5 +1,5 @@
-# `apt-mark showmanual` on the working Q2707 desktop (HY300, RK3326): the stick variant installs exactly
-# these (build-rootfs-stick.sh), without recommends. One package per line; "#" lines are comments.
+# The packages in the Debian system on the stick: exactly these and what they depend on, without
+# recommends (linux/rootfs/build-rootfs.sh). One package per line; "#" lines are comments.
 adwaita-icon-theme
 alsa-utils
 apt

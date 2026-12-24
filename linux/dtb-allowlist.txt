@@ -1,9 +1,8 @@
-# Device-tree nodes the v1 tree may enable (anything else fails the build).
-# The list: needed ones plus inert ones with nothing to bind them
-# (idle-states and OPP tables no CPU refers to, QoS syscons, fixed clocks,
-# perf counters, the SoC timer). No PMIC, I2C, MMC, VOP, GPU or DMA.
+# The devices the TXCZ board's device tree (linux/dts/rk3326-hy300-txcz.dts) switches on, one node path per
+# line. linux/check_dtb.py stops the build if the finished tree has one more or one fewer.
 /
 /arm-pmu
+/audio-dac
 /clock-controller@ff2b0000
 /clock-controller@ff2bc000
 /cpus/cpu@0
@@ -12,10 +11,29 @@
 /cpus/cpu@3
 /cpus/idle-states/cluster-sleep
 /cpus/idle-states/cpu-sleep
+/display-subsystem
+/dma-controller@ff240000
 /external-gmac-clock
+/gpu@ff400000
+/i2c@ff180000
+/i2c@ff180000/accelerometer@f
+/i2c@ff1a0000
+/i2c@ff1a0000/hdmi-bridge@50
+/i2s@ff070000
 /interrupt-controller@ff131000
+/iommu@ff460f00
+/iommu@ff4a8000
+/ir-receiver
+/isp@ff4a0000
+/lamp
+/leds
+/mmc@ff380000
+/mmc@ff390000
 /opp-table-0
 /opp-table-1
+/panel
+/phy@ff2e0000
+/phy@ff2f0000
 /pinctrl
 /pinctrl/gpio@ff040000
 /pinctrl/gpio@ff250000
@@ -44,14 +62,21 @@
 /qos@ff550180
 /qos@ff558000
 /qos@ff558080
+/sdio-pwrseq
 /serial@ff160000
+/sound
 /syscon@ff010000
 /syscon@ff010000/reboot-mode
 /syscon@ff140000
+/syscon@ff140000/io-domains
+/syscon@ff140000/lvds
 /syscon@ff2c0000
 /syscon@ff2c0000/usb2phy@100
 /timer
 /timer@ff210000
+/tsadc@ff280000
 /usb@ff300000
+/vcc-1v8
+/vop@ff460000
 /watchdog@ff1e0000
 /xin24m

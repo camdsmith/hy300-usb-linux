@@ -9,7 +9,7 @@ OS_REG1 (0xff010204) survives that reset and the whole boot chain (measured: bl3
 wrote 0xC0DE01A7, bl33-osr0/5/10 read back 7, 13, 0). So the kernel writes
 0xC0DE0000 | mark there as it goes, and the readers report the last mark afterwards.
 
-Marks (15 bits; linux/mark_decode.py names them):
+Marks (15 bits):
   0x0001-0x0007  setup_arch: FDT scanned, memblock, paging, bootmem, early_ioremap_reset,
                  before smp_init_cpus, end
   0x0010-0x0019  start_kernel: after setup_arch, mm_core_init, sched_init, init_IRQ,
@@ -27,10 +27,10 @@ Marks (15 bits; linux/mark_decode.py names them):
   0x3000-0x3fff  written by /init itself (linux/initramfs/init)
   0x4000-0x7fff  frozen diagnostic word from hy300_irq_selftest(): the tick counter did
                  not advance during a 100 ms busy-wait after sched_init_smp, so timer
-                 interrupts are not arriving; bits 0-13 are the timer and GIC state
-                 (linux/mark_decode.py prints them) and no later mark overwrites it.
-Only on the projector: the marks are armed when the flat tree's root is compatible with
-"hy300,q2707-unit2", so the same Image still runs under QEMU (it prints the count instead).
+                 interrupts are not arriving; bits 0-13 are the timer and GIC state,
+                 and no later mark overwrites it.
+The marks are only written on the board they were made for (compatible "hy300,q2707-unit2", a sister
+of the TXCZ board). On the TXCZ board and under QEMU the code does nothing but print the count.
 Every edit below must find its anchor exactly once, or the build stops.
 """
 import os
