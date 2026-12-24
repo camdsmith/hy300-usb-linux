@@ -280,8 +280,7 @@ scripts/write-stick.sh some-image.img.xz       # another image
 scripts/write-stick.sh --check IMAGE DISK      # only compare a stick with an image
 ```
 
-It is made for macOS and Linux; so far it has only written real sticks on a Mac. It needs python3 and
-your password (sudo). It only accepts a removable USB disk of 7 GB to 300 GB, never one the computer
+It is made for macOS and Linux; it needs python3 and your password (sudo). It only accepts a removable USB disk of 7 GB to 300 GB, never one the computer
 is using itself, shows the stick it found and makes you type its name before anything is erased. After writing it reads the stick
 back and compares it with the image, area by area. A Mac mounts the stick the moment the write
 ends and changes a few sectors of the small partition's bookkeeping; the check allows for that
@@ -299,12 +298,12 @@ into the stick's `hy300-linux` folder after.
 that has been started in a projector always differs, and the check then says NOT GOOD although
 nothing is wrong with it.
 
-How far this is tested: it has written a real stick twice, a 16 GB SanDisk on a Mac (3.9 GB in
-about six minutes each time, read back and good). The keeping and putting back of a saved Android
-recovery has only run against stand-in folders so far. On Linux it has read that same stick's details
-correctly and refused the disks it should (the one the computer runs from, and built-in
-storage), but it has not written a stick there yet. `scripts/test-write-stick.sh` runs the
-stand-in checks on either.
+How far this is tested: on a Mac it has written a real stick, a 16 GB SanDisk, several times (3.9 GB in
+about six minutes, read back and good). On Linux it has written an emulated USB stick in a virtual
+machine running Debian 13: a new stick, then the same one again with a saved Android recovery on it, which was
+back afterwards, unchanged. It refused the computer's own disk and a stick the computer was using.
+It has not written a real stick on Linux yet. `scripts/test-write-stick.sh` runs quick checks on
+stand-in files on either.
 
 ### Testing without a projector
 
