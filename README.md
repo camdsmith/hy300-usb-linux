@@ -160,6 +160,8 @@ that.
 Tested and working, on one projector (RK3326S chip, TXCZ board):
 
 - starting Linux from the stick, and getting Android back by pulling it out
+- Linux putting Android's own recovery back while it starts: done about a minute after the kernel started, and
+  compared byte for byte
 - the desktop on the projector's own picture (1024×600), with graphics acceleration
 - Wi-Fi. The Wi-Fi chip's connection to the processor runs the way Android sets it up (four
   data lines at 100 MHz; at first it used one line at 25 MHz), and a plain download test went
@@ -182,8 +184,7 @@ Tested and working, on one projector (RK3326S chip, TXCZ board):
 
 Should work, but not tested yet:
 
-- Linux putting Android's own recovery back while it starts, and `hy300-install` writing the kernel itself:
-  both are new and have only been tried on a computer
+- `hy300-install` writing the kernel to the projector itself: this is new and has only been tried on a computer
 - the heat limits: the hottest the chip has been seen at is 63 °C, so neither the 75 °C lamp cut-out nor the
   80 °C stop has had to act
 - volume: the panel has a volume control, and volume and mute key presses change it. That was
