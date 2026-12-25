@@ -62,8 +62,8 @@ again, and Android is back. The stick usually holds a note saying why in `hy300-
    that you need to format the disk before you can use it, press Cancel: that is the Linux part of the
    stick, which Windows cannot read. (On a Mac or a Linux computer there is also
    [a script for the terminal](#writing-the-stick-from-a-terminal).)
-3. Start the projector as you normally would and wait for Android's home screen. Then plug the
-   stick in.
+3. Start the projector as you normally would, without the stick, and wait for Android's home screen. Give it
+   another minute, then plug the stick in.
 4. Wait. Android says **System update**. The projector restarts and says **Installing system
    update**, then restarts once more into Linux. It takes about two and a half minutes from the
    stick going in to the desktop. **Do not switch the projector off while it says Installing
@@ -73,9 +73,10 @@ again, and Android is back. The stick usually holds a note saying why in `hy300-
 5. Leave the stick in for at least two minutes after the desktop appears. In that time Linux makes sure that
    Android has its own recovery software back, and makes the stick ready for next time.
 
-If nothing happens within a minute of plugging the stick in, pull it out and push it back in.
-Android's updater does not always notice the stick the first time. If a freshly written stick still
-does nothing after a few tries, yours is most likely a different version.
+If nothing happens within a minute of plugging the stick in, pull it out and push it back in, twice if need
+be. Android's updater only reacts at the moment a stick goes in, and only once it is running itself. It misses
+a stick that was already in when the projector was switched on, or that goes in too early. If a freshly written
+stick still does nothing after a few tries, yours is most likely a different version.
 
 Every start from the stick goes like this, not only the first.
 
@@ -228,7 +229,8 @@ Very little, and nothing that stays.
 
 **The projector.** Its Android accepts update files signed with a key that has been public for
 years, and it installs them from a USB stick without asking. That is how this project gets in. It
-also means anyone who can plug a stick into your projector can run whatever they like on it. The
+also means anyone who can plug a stick into your projector can run whatever they like on it. The same
+updater looks for updates online, and its code can install one without asking if the maker's server says so. The
 stock Android comes with some apps you may not want, too. Think about both before you put the
 projector on your home network.
 
