@@ -103,4 +103,5 @@ your time zone: right-click the clock, Properties.
 
 If the chip gets hotter than 75 °C, Linux turns the lamp off and lights it again once the chip is below 65 °C, so give
 it a few minutes. If it still reaches 80 °C, the projector stops and stays dark until you switch it off at the wall,
-wait a minute and switch it on again. The fan normally keeps it under that: 68 °C is the hottest it has been seen, with the web browser open.
+wait a minute and switch it on again. The fan normally keeps it under that: 71 °C is the hottest it
+has been seen, after opening the web browser several times in a row. In a hot room it may get to 75.

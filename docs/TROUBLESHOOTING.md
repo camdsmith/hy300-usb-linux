@@ -11,7 +11,7 @@
 | The desktop was there, then the lamp went off | [It got too hot](USING-IT.md#heat) |
 | Wi-Fi says **Not connected** or **Not changed** | A password has 8 to 63 characters. Check the name and the password and try again. If it says the Wi-Fi did not start, wait a minute first. Is your keyboard not a US one? [Change the layout first](USING-IT.md#wi-fi) |
 | A file `STICK-NOT-READY.txt` is on the desktop | [Open it and do what it says](#a-note-on-the-desktop) |
-| The web browser takes ages to open | It is a small chip with 1 GB of memory. Give it time |
+| The web browser takes ages to open | It is a small chip with 1 GB of memory. Half a minute to open is normal |
 
 ## Nothing happens
 

@@ -105,11 +105,12 @@ Tested on one projector so far (RK3326S chip, TXCZ board).
 | Keyboard and mouse | Partly | a wireless set works straight in the socket, with Linux installed. **Through a USB hub, as you need with the stick: not tested yet** |
 | Bluetooth | Not tested | it finds devices nearby (`bluetoothctl` in a terminal). Pairing and speakers have not been tried, and there is no desktop tool yet |
 | Picture upside down for a ceiling mount | Not tested | `hy300-tilt watch` should turn it over. The tilt sensor reads right with the projector the right way up |
-| Switching off when too hot | Not tested | set to act at 75 and 80 °C. The hottest it has been is 68 °C, with the web browser open |
+| Switching off when too hot | Not tested | set to act at 75 and 80 °C. The hottest it has been is 71 °C, after opening the web browser several times in a row |
 | Clock without Wi-Fi | No | the projector has no clock battery |
 | Installed on the projector | Experimental | worked with an earlier version of the script. [Read this first](docs/INSTALLING.md) |
 
-It is a small computer: four slow cores and 1 GB of memory. The web browser takes a while to open.
+It is a small computer: four slow cores and 1 GB of memory. The web browser took 30 seconds to open and
+44 to show its first page.
 
 ## Is it safe for my projector?
 
