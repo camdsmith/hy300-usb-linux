@@ -3,7 +3,7 @@
 # No USB stick and no password needed: an ordinary file stands in for the stick
 # (HY300_STICK_TEST_FILE), and a few megabytes of made-up data stand in for the image.
 # Sections L and M read saved copies of what a Mac and a Linux computer said about a real stick.
-# What the test cannot do is ask a real computer about a real disk; see the README for what was
+# What the test cannot do is ask a real computer about a real disk; see docs/BUILDING.md for what was
 # tried by hand.
 #   scripts/test-write-stick.sh
 set -uo pipefail

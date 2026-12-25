@@ -11,8 +11,8 @@ Very little, and nothing that stays.
 
 - At each start, the Linux kernel is written into the projector's `recovery` partition (the part Android
   uses to install updates) and read back to check it. As soon as Linux runs, it writes Android's own
-  recovery back there, from the copy on the stick, and checks that too. By about the time you see the
-  desktop, everything is as it was. If a start is cut short before that, Android repairs its recovery by
+  recovery back there, from the copy on the stick, and checks that too. About a minute after Linux starts,
+  shortly after the desktop appears, everything is as it was. If a start is cut short before that, Android repairs its recovery by
   itself the next time it runs, which takes a few minutes.
 - To hand over, Android sets a "start recovery next" message at the start of the `misc` partition.
   It is cleared again on the way into Linux, so the next start with no stick is Android.

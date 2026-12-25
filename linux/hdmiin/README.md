@@ -72,7 +72,7 @@ resolution, goes away or comes back, the viewer notices that frames have stopped
 capture up again. The driver cannot be unloaded, so after `bars` the socket needs a restart, and
 the other way round.
 
-## Where it stands (23 Dec 2026, one TXCZ projector)
+## Where it stands (December 2026, one TXCZ projector)
 
 Works:
 

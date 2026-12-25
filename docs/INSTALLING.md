@@ -26,7 +26,8 @@ to the projector itself, and that part has only been tried on a computer.
 
 ## Going back to Android
 
-Run `hy300-android`. It puts Android's own recovery back and has it reset its data, so Android starts as new and the
+Run `hy300-android`, or pick **Back to Android** in the menu. It says what it is about to do and waits until you type
+ANDROID. Then it puts Android's own recovery back and has it reset its data, so Android starts as new and the
 installed Linux is gone.
 
 - **While it runs, do not switch the projector off.** If you started from the stick, leave the stick in until it says to

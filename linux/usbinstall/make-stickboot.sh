@@ -48,7 +48,7 @@ python3 -I "$TOP/scripts/otazip.py" build "$S/txupdate.zip" --binary "$W/update-
 	--metadata ota-type=BLOCK --metadata post-timestamp=0 --key "$KEY" --cert "$CERT" | tail -1
 python3 -I "$TOP/scripts/otazip.py" verify "$S/txupdate.zip" --cert "$CERT" | tail -1
 cat > "$S/README-STICKBOOT.txt" <<'EOF'
-Linux for the HY300 projector (the Rockchip RK3326 version, TXCZ board).
+Linux for the HY300 projector (the version with the Rockchip RK3326S chip and the TXCZ board).
 
 To start Linux: start the projector without this stick and wait for Android's home screen.
 Give it another minute, then plug this stick in. Android says "System update" and the projector

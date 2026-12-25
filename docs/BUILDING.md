@@ -123,6 +123,7 @@ Use `hy300-build:x86` on an x86-64 host.
 
 | Path | What it is |
 |---|---|
+| `README.md`, `docs/` | the front page and the guides; the pictures are in `docs/media/` |
 | `build-all.sh` | the whole build, one command |
 | `linux/build-docker.sh`, `linux/build.sh`, `linux/kernel.fragment` | the kernel build (runs in Docker) and the kernel's options |
 | `linux/dts/rk3326-hy300-txcz.dts` | the device tree for the TXCZ board; `linux/dtb-allowlist.txt`, `check_dtb.py` and `check_pinvolt.py` stop the build if it switches on anything it should not |

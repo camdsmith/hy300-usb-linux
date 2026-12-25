@@ -19,7 +19,7 @@
 </p>
 
 The HY300 is one of those cheap mini projectors that runs Android. This project lets it run an ordinary Linux desktop
-instead: a web browser, a file manager, a terminal, and anything else you care to install.
+instead: a web browser, a file manager, a terminal, and whatever else you install (the stick's Linux has about 1 GB of room).
 
 <table>
 <tr>
@@ -40,7 +40,7 @@ use more than one case, so yours may look different.</sub></p>
 | Read this | For |
 |---|---|
 | [Will it work on mine?](#will-it-work-on-mine) | "HY300" is several different projectors. This runs on one of them |
-| [Quick start](#quick-start) | From an empty stick to the desktop in six steps |
+| [Quick start](#quick-start) | From an empty stick to the desktop and back, in six steps |
 | [Using it](docs/USING-IT.md) | The same steps in detail, then Wi-Fi, HDMI, screen sharing, and getting Android back |
 | [Troubleshooting](docs/TROUBLESHOOTING.md) | Nothing happens, a dark wall, a start that was cut short |
 | [How it works](docs/HOW-IT-WORKS.md) | What happens at each start, and what it changes on the projector |
@@ -52,7 +52,7 @@ use more than one case, so yours may look different.</sub></p>
 | Your projector | Will it work? |
 |---|---|
 | **TXCZ** board, **Rockchip RK3326S** chip, **Android 12** | **Yes.** This is the one it is made for. The projector's own software just says RK3326 |
-| TXCZ board, older RK3326 chip | Most likely a dark wall. Pull the stick out and Android is back. Not tried |
+| TXCZ board, older RK3326 chip | Not tried, and the stick cannot tell this chip from the newer one. Most likely a dark wall: pull the stick out and Android is back |
 | Allwinner H713 chip | No. A different machine in the same case |
 
 **Not sure which one you have? You don't have to open it. Plug the stick in:** on the wrong board nothing is written to
@@ -66,21 +66,25 @@ the projector.
 ## Quick start
 
 You need the projector, a computer and a **USB stick of 8 GB or more, which gets erased**. To use the desktop you also
-need a keyboard and a mouse, and a small USB hub: the projector has one USB socket and the stick is in it.
+need a keyboard, a mouse and a small USB hub. The projector has one USB socket, so the stick, the keyboard and the mouse
+all go on the hub, from the start. (The hub has not been tested yet: see [What works](#what-works).)
 
-1. **Download** `hy300-usb-linux.img.gz` from [Releases](../../releases). Don't unpack it.
+Please read [Is it safe for my projector?](#is-it-safe-for-my-projector) before you start.
+
+1. **Download** `hy300-usb-linux.img.gz` from [Releases](../../releases). There is no need to unpack it.
 2. **Write it to the stick** with [Raspberry Pi Imager](https://www.raspberrypi.com/software/) (the file goes under **Use
    custom**; say no to changing any settings) or [balenaEtcher](https://etcher.balena.io).
 3. **Start the projector without the stick.** Wait for Android's home screen, and give it another minute.
-4. **Plug the stick in.** Android says **System update**, then **Installing system update**. The desktop is there after
+4. **Plug the stick in** (or the hub, with the stick on it). Android says **System update**, then **Installing system update**. The desktop is there after
    about two and a half minutes. **Do not switch the projector off in between.**
-5. **Leave the stick in for two minutes more.** Linux gives Android its own recovery software back in that time.
+5. **Leave the stick in for at least two minutes more.** In that time Linux finishes putting Android's own recovery
+   software back, checks it, and makes the stick ready for next time.
 6. **Back to Android?** Pull the stick out. The projector restarts by itself.
 
 Nothing happened within a minute? Pull the stick out and push it back in, twice if need be.
 
-> **If you pulled the stick or lost power before step 5 was over,** let Android run for ten minutes without any stick
-> before you try again. [Why, and what to do next](docs/TROUBLESHOOTING.md#a-start-was-cut-short).
+> **If a start had begun (Android said System update) and you then pulled the stick or lost power before step 5 was
+> over,** let Android run for ten minutes without any stick before you try again. [Why, and what to do next](docs/TROUBLESHOOTING.md#a-start-was-cut-short).
 
 The whole walk-through, with every message you will see: [Using it](docs/USING-IT.md).
 
@@ -90,31 +94,32 @@ Tested on one projector so far (RK3326S chip, TXCZ board).
 
 | | State | Notes |
 |---|---|---|
-| Starting from the stick, Android back when it is pulled | **Works** | Linux puts Android's own recovery back while it starts, compared byte for byte |
+| Starting from the stick, Android back when it is pulled | **Works** | Linux puts Android's own recovery back about a minute after it starts, and compares it byte for byte |
 | Desktop and graphics | **Works** | 1024x600, with graphics acceleration |
-| Wi-Fi | **Works** | about 55 Mbit/s in a plain download test |
+| Wi-Fi | **Works** | about 55 Mbit/s in a plain download test, run with Linux installed |
 | Speaker | **Works** | |
 | Fan and lamp | **Works** | |
-| Remote control | Partly | arrows, OK, back and menu work. Power, home and three more buttons do nothing yet. Volume and mute should work, but nobody has pressed them since the volume control went in |
-| HDMI input | Partly | picture up to 1920x1080, tried with a Linux laptop and a Mac, no sound yet. The picture was tried with Linux installed or started from memory, not yet on a start from the stick |
+| Remote control | Partly | arrows, OK, back and menu work. Power, home and three more buttons do nothing yet. Volume and mute change the volume when a test tool sends the keys, but nobody has pressed the remote's own buttons since the volume control went in |
+| HDMI input | Partly | picture up to 1920x1080, tried with a Linux laptop and a Mac, no sound yet. The picture was tried on a projector with Linux installed, with the kernel started from memory; not yet on a start from the stick |
 | Screen sharing (VNC) | **Works** | off until you set a password |
 | Keyboard and mouse | Partly | a wireless set works straight in the socket, with Linux installed. **Through a USB hub, as you need with the stick: not tested yet** |
-| Bluetooth | Not tested | it finds devices nearby. Pairing and speakers have not been tried, and there is no desktop tool yet |
+| Bluetooth | Not tested | it finds devices nearby (`bluetoothctl` in a terminal). Pairing and speakers have not been tried, and there is no desktop tool yet |
 | Picture upside down for a ceiling mount | Not tested | `hy300-tilt watch` should turn it over. The tilt sensor reads right with the projector the right way up |
-| Switching off when too hot | Not tested | set to act at 75 and 80 °C. The hottest it has been is 63 °C |
+| Switching off when too hot | Not tested | set to act at 75 and 80 °C. The hottest it has been is 68 °C, with the web browser open |
 | Clock without Wi-Fi | No | the projector has no clock battery |
 | Installed on the projector | Experimental | worked with an earlier version of the script. [Read this first](docs/INSTALLING.md) |
 
-It is a small computer: four slow cores and 1 GB of memory. The browser takes over a minute to open the first time.
+It is a small computer: four slow cores and 1 GB of memory. The web browser takes a while to open.
 
 ## Is it safe for my projector?
 
 - **Android stays.** The bootloader, Android itself, your apps and your files are not touched.
 - **Two small things are written at each start and put right again:** the partition Android uses to install updates, and
   a "start this next" message. [The details](docs/HOW-IT-WORKS.md#what-it-changes-on-your-projector).
-- **The stick checks the board first** and refuses anything it does not know.
-- **There is still a risk.** It has been tested on one projector. The one thing to avoid is the start that is cut short:
-  follow step 5, and the ten minutes if it goes wrong.
+- **The stick checks the board first** and stops if it is not the TXCZ board. It cannot tell the older RK3326 chip from
+  the RK3326S: see [the table above](#will-it-work-on-mine).
+- **There is still a risk.** It has been tested on one projector. The main thing to avoid is a start that is cut
+  short: don't switch off while it starts, follow step 5, and wait the ten minutes if it goes wrong.
 
 ## Security notes
 
