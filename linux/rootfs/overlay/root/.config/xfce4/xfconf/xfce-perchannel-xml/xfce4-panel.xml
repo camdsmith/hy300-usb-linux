@@ -30,6 +30,14 @@
   </property>
   <property name="plugins" type="empty">
     <property name="plugin-1" type="string" value="whiskermenu">
+      <property name="favorites" type="array">
+        <value type="string" value="xfce4-web-browser.desktop"/>
+        <value type="string" value="hy300-wifi.desktop"/>
+        <value type="string" value="hy300-hdmi.desktop"/>
+        <value type="string" value="xfce4-file-manager.desktop"/>
+        <value type="string" value="xfce4-terminal-emulator.desktop"/>
+        <value type="string" value="hy300-android.desktop"/>
+      </property>
       <property name="recent" type="array">
         <value type="string" value="xfce-settings-manager.desktop"/>
       </property>

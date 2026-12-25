@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Wi-Fi
+Comment=Join a network
+Exec=/usr/local/sbin/hy300-wifi menu
+Icon=network-wireless
+Terminal=true
+Categories=Network;Settings;

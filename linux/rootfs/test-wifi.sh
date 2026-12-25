@@ -12,7 +12,7 @@ C=/etc/wpa_supplicant/wpa_supplicant-wlan0.conf
 T=$(mktemp -d); mkdir $T/bin; pass=0; fail=0
 ok() { if eval "$2"; then echo "  ok   $1"; pass=$((pass + 1)); else echo "  FAIL $1"; fail=$((fail + 1)); fi; }
 printf '#!/bin/sh\nexec /usr/sbin/wpa_supplicant -Dwired "$@"\n' > $T/bin/wpa_supplicant
-printf '#!/bin/sh\necho "Connected to stand-in"\n' > $T/bin/iw; chmod 755 $T/bin/*
+printf '#!/bin/sh\n[ "$3" = scan ] && { cat %s/air 2>/dev/null; exit; }\necho "Connected to stand-in"\n' $T > $T/bin/iw; chmod 755 $T/bin/*
 quick() { sed -i '/^noarp$/d' /etc/dhcpcd.conf; [ "$1" = no ] || echo noarp >> /etc/dhcpcd.conf; }     # noarp: do not ask for
 quick yes                             # five seconds whether somebody has the address already
 export PATH=$T/bin:$PATH
@@ -59,6 +59,18 @@ echo "E. names and passwords as they are typed"
 type_in ' My "Net" #1 ' ' pass word\1 '
 want=$(printf '%s\n' ' pass word\1 ' | wpa_passphrase ' My "Net" #1 ' 2>/dev/null | sed -n 's/^[[:space:]]*psk=//p')
 ok "spaces at both ends, quotes, # and backslash are kept" '[ $RC = 0 ] && [ -n "$want" ] && grep -q "psk=$want" $C'
+
+echo "F. picking from the list of networks nearby (what iw prints for them)"
+bss() { printf 'BSS 02:00:00:00:00:01(on wlan0)\n\tsignal: %s dBm\n\tSSID: %s\n' "$1" "$2"; }
+{ bss -80.00 Far; bss -40.00 Home; bss -70.00 Home; bss -50.00 'Caf\xc3\xa9 bar'; bss -60.00 'Bad\x1b[2Jname'; bss -65.00 3; bss -30.00 ''; } > $T/air
+type_in 9 goodpassword; ok "the list: strongest first, each name once, accents right, no hidden or harmful names" \
+	'[ "$(grep -E "^ +[0-9]+  " $T/out)" = "$(printf "  1  Home\n  2  Café bar\n  3  3\n  4  Far")" ]'
+type_in 1 goodpassword; ok "number 1 joins the first one" '[ $RC = 0 ] && grep -q "ssid=\"Home\"" $C && grep -q "Network: Home$" $T/out'
+type_in 4 goodpassword; ok "number 4 the last" '[ $RC = 0 ] && grep -q "ssid=\"Far\"" $C'
+type_in 2 goodpassword; ok "a name with an accent gets the right key" '[ $RC = 0 ] && grep -q "psk=$(wpa_passphrase "Café bar" goodpassword | sed -n "s/^[[:space:]]*psk=//p")" $C'
+type_in 3 goodpassword; ok "a network that is called 3 is that one" '[ $RC = 0 ] && grep -q "ssid=\"3\"" $C'
+type_in Hidden goodpassword; ok "a name that is not in the list can be typed" '[ $RC = 0 ] && grep -q "ssid=\"Hidden\"" $C'
+printf '1\nshort\n\n1\ngoodpassword\n\n' | sh $W menu > $T/out 2>&1; ok "from the menu: a wrong try, Enter, a right one" '[ $? = 0 ] && grep -q "^Not changed" $T/out && grep -q "^Connected\." $T/out'
 
 echo "result: $pass passed, $fail failed"
 [ "$fail" = 0 ]

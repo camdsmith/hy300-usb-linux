@@ -20,8 +20,8 @@ set -euo pipefail
 HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd); TOP=$(cd "$HERE/../.." && pwd)
 OUT=${1:?usage: make-stickboot.sh OUTDIR RECOVERY_IMG}
 IMG=${2:?usage: make-stickboot.sh OUTDIR RECOVERY_IMG}
-KEY=${HY300_OTA_KEY:?set HY300_OTA_KEY to testkey.pk8 (README: The signing key)}
-CERT=${HY300_OTA_CERT:?set HY300_OTA_CERT to testkey.x509.pem (README: The signing key)}
+KEY=${HY300_OTA_KEY:?set HY300_OTA_KEY to testkey.pk8 (docs/HOW-IT-WORKS.md: The signing key)}
+CERT=${HY300_OTA_CERT:?set HY300_OTA_CERT to testkey.x509.pem (docs/HOW-IT-WORKS.md: The signing key)}
 S=$OUT/stick; L=$S/hy300-linux
 mkdir -p "$L"
 
