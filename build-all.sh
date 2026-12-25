@@ -54,7 +54,8 @@ die() { printf '\nbuild-all: %s\n' "$*" >&2; exit 1; }
 sha() { { sha256sum "$1" 2>/dev/null || shasum -a 256 "$1"; } | cut -d' ' -f1; }
 fetch() {  # URL SHA256 FILE: download unless already there with the right hash
 	[ -f "$3" ] && [ "$(sha "$3")" = "$2" ] && { echo "have $(basename "$3") (sha256 ok)"; return; }
-	curl -fsSL --retry 3 -o "$3.part" "$1" || die "download failed: $1"
+	# (a download that stalls for a minute is given up and tried again)
+	curl -fsSL --retry 3 --connect-timeout 30 --speed-limit 1 --speed-time 60 -o "$3.part" "$1" || die "download failed: $1"
 	[ "$(sha "$3.part")" = "$2" ] || { rm -f "$3.part"; die "$(basename "$3"): wrong sha256 (wanted $2)"; }
 	mv "$3.part" "$3"; echo "fetched $(basename "$3") (sha256 ok)"
 }

@@ -50,10 +50,10 @@ python3 -I "$TOP/scripts/otazip.py" verify "$S/txupdate.zip" --cert "$CERT" | ta
 cat > "$S/README-STICKBOOT.txt" <<'EOF'
 Linux for the HY300 projector (the Rockchip RK3326 version, TXCZ board).
 
-To start Linux: start the projector as usual and wait for Android's home screen. Then plug
-this stick in. Android says "System update" and the projector restarts twice. It takes about
-two and a half minutes to reach the Linux desktop. If nothing happens within a minute, pull
-the stick out and push it back in.
+To start Linux: start the projector without this stick and wait for Android's home screen.
+Give it another minute, then plug this stick in. Android says "System update" and the projector
+restarts twice. It takes about two and a half minutes to reach the Linux desktop. If nothing
+happens within a minute, pull the stick out and push it back in, twice if need be.
 
 Leave the stick in for at least two minutes after the desktop appears. In that time Linux makes
 sure that Android has its own recovery software back, and makes the stick ready for next time.

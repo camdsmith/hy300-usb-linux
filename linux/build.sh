@@ -30,7 +30,7 @@ step() { printf '\n=== %s ===\n' "$*"; }
 step "1. kernel $KVER: download, check the signature, apply linux/patches"
 cd "$B/dl"
 for f in "linux-$KVER.tar.xz" "linux-$KVER.tar.sign"; do     # a cut-off download must not look finished
-	[ -f "$f" ] || { wget -q -O "$f.part" "https://cdn.kernel.org/pub/linux/kernel/v6.x/$f" && mv "$f.part" "$f"; } || { echo "download failed: $f"; exit 1; }
+	[ -f "$f" ] || { wget -q --timeout=60 --tries=5 -O "$f.part" "https://cdn.kernel.org/pub/linux/kernel/v6.x/$f" && mv "$f.part" "$f"; } || { echo "download failed: $f"; exit 1; }
 done
 export GNUPGHOME="$B/gnupg"
 mkdir -p -m 700 "$GNUPGHOME"

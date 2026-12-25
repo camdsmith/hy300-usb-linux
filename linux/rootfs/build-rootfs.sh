@@ -18,6 +18,8 @@ LABEL=HY300LINUX; NAME=root
 	case "$AUTHKEY" in ssh-*|ecdsa-*|sk-*) true;; *) false;; esac; } ||
 	{ echo "AUTHKEY, if given, must be exactly one ssh public key line"; exit 1; }
 apt-get -qq update && apt-get -qq install -y debootstrap e2fsprogs >/dev/null
+# debootstrap fetches with wget, which waits 15 minutes on a download that has stalled: a minute, then try again
+printf 'timeout = 60\ntries = 5\n' >> /etc/wgetrc
 R=/work/rootfs
 rm -rf "$R"; mkdir -p "$R"
 # Two steps: debootstrap --include of weston fails configuring dconf-service (pulled
