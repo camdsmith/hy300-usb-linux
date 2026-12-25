@@ -117,7 +117,8 @@ docker run --rm --privileged -v /dev:/dev -v "$PWD/linux:/src:ro" debian:trixie 
 docker run --rm --privileged -v "$PWD/linux:/src:ro" debian:trixie bash /src/rootfs/test-wifi.sh
 ```
 
-Use `hy300-build:x86` on an x86-64 host.
+On an x86-64 computer use `hy300-build:x86` in these commands. The arm64 container is emulated there, and the two tests
+that run the startup scripts in BusyBox's shell need a BusyBox that is not.
 
 ## What's in the repository
 

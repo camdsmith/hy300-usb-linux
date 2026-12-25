@@ -20,5 +20,9 @@ RUN dpkg --add-architecture arm64 \
  && dpkg-deb -x /opt/busybox-static_*_arm64.deb /opt/busybox-arm64 \
  && rm -rf /var/lib/apt/lists/*
 
+# A BusyBox of this computer's own kind, for the desk tests. (The arm64 one above goes into the startup system. Emulated,
+# its shell cannot start its own tools under an older QEMU.)
+RUN apt-get update && apt-get install -y --no-install-recommends busybox-static && rm -rf /var/lib/apt/lists/*
+
 RUN mkdir -p /src
 WORKDIR /build

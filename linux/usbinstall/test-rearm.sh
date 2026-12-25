@@ -20,7 +20,8 @@ printf '#!/bin/sh\nexit ${PIDOF_RC:-0}\n' > $T/bin/pidof
 printf '#!/bin/sh\nexit 0\n' > $T/bin/sleep
 chmod 755 $T/bin/*
 BBX=$(command -v busybox || ls /opt/busybox-arm64/usr/bin/busybox /opt/busybox-arm64/bin/busybox 2>/dev/null | head -n 1)     # (the build container keeps the projector's there)
-BB=""; if [ -n "$BBX" ] && "$BBX" true 2>/dev/null; then mkdir -p $T/bb; "$BBX" --install -s $T/bb; BB=$T/bb; fi
+# (only a BusyBox that can run its own tools: an emulated arm64 one on an x86-64 computer cannot, under an older QEMU)
+BB=""; if [ -n "$BBX" ] && [ "$("$BBX" sh -c 'echo abc | wc -c' 2>/dev/null)" = 4 ]; then mkdir -p $T/bb; "$BBX" --install -s $T/bb; BB=$T/bb; fi
 echo "hy300-give-back runs with: ${BB:+busybox}${BB:-this system\'s sh and tools}" | sed "s#busybox$T/bb#busybox#"
 
 { printf 'ANDROID!stock'; head -c 262131 /dev/urandom; } > $T/stock.img      # Android's own recovery

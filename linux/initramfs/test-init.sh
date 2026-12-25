@@ -12,6 +12,10 @@ HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 INIT=${INIT:-$HERE/init}; GIVE=${GIVE:-$HERE/hy300-give-back}           # (other files, to see whether the test notices)
 BB=$(command -v busybox || ls /opt/busybox-arm64/usr/bin/busybox /opt/busybox-arm64/bin/busybox 2>/dev/null | head -n 1)
 [ -n "$BB" ] && "$BB" usleep 1 || { echo "needs a busybox that runs here"; exit 1; }
+# BusyBox's shell runs its own tools by starting itself again. An arm64 BusyBox that is emulated on an x86-64 computer
+# cannot do that under an older QEMU (6.2 was tried), and every start here would look broken.
+[ "$("$BB" sh -c 'echo abc | wc -c' 2>/dev/null)" = 4 ] ||
+	{ echo "the busybox found here ($BB) is emulated and cannot run its own tools: use hy300-build:x86 on an x86-64 computer, or install busybox"; exit 1; }
 TOP=$(mktemp -d); trap 'rm -rf "$TOP"' EXIT
 ok() { if eval "$2"; then echo "  ok   $1"; else echo "  FAIL $1"; fi; }
 
