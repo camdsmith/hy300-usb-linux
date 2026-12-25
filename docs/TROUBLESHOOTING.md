@@ -55,10 +55,10 @@ on again, and Android is back.
 
 ## The wall stays dark
 
-The wall is dark for a while between the messages of a normal start. Give it five minutes from when the stick went in:
-if Linux cannot start its desktop, it gives up within that time and restarts into Android by itself.
+The wall is dark for a while between the messages of a normal start. Give it eight minutes from when the stick went in:
+if Linux cannot start its desktop, it gives up after five minutes of trying and restarts into Android by itself.
 
-Still dark after five minutes? Pull the stick out: that restarts the projector, into Android. If the wall is still dark
+Still dark after eight minutes? Pull the stick out: that restarts the projector, into Android. If the wall is still dark
 a few minutes later, switch the projector off at the wall and on again without the stick.
 
 Either way, follow [A start was cut short](#a-start-was-cut-short) before you try again.
