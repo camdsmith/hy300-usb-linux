@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Install on this projector
+Comment=Linux without the stick, in Android's place
+Exec=/usr/local/sbin/hy300-install --menu
+Icon=drive-harddisk
+Terminal=true
+Categories=System;

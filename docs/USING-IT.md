@@ -53,8 +53,8 @@ follow [A start was cut short](TROUBLESHOOTING.md#a-start-was-cut-short).
 2. Pull the stick out. The projector restarts into Android by itself.
 
 Switching it off at the wall and starting it without the stick does the same. (At the wall, because the remote's power
-button does nothing while Linux is running.) **Back to Android** in the menu says the same in a window; it changes
-nothing.
+button does nothing while Linux is running.) **Back to Android** in the menu says the same in a window. It changes
+nothing, unless you have [installed Linux on the projector](INSTALLING.md).
 
 ## Wi-Fi
 

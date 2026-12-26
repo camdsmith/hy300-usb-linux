@@ -3,17 +3,19 @@
 #
 #   hy300-install          asks before it changes anything
 #   hy300-install --yes    does not ask (for scripts)
+#   hy300-install --menu   from the desktop's menu: the window stays open at the end
 #
 # What it does: writes the Linux kernel into `recovery` (Android's own recovery is back there by the time the
 # desktop is up, see linux/initramfs/hy300-give-back), sets the boot message in `misc`, so the
 # projector's bootloader starts that kernel at every power-on, makes a filesystem labelled HY300INT on the
 # internal storage's `userdata` partition (Android's own apps and settings are wiped) and copies this
 # running system onto it. Android itself (boot, system, vendor) and the bootloader are not touched:
-# hy300-android puts Android back. Run it from the stick's Linux. TXCZ board only.
+# hy300-android puts Android back. Run both from the stick's Linux. TXCZ board only.
 #
 # A stick that is in at power-on is still used first, so the stick stays the way in if the
 # installed system ever fails to start.
 set -u
+[ "${1:-}" != --menu ] || { sh "$0"; printf '\nPress Enter to close this window. '; read -r _; exit 0; }
 say() { echo "hy300-install: $*"; }
 die() { echo "hy300-install: $*" >&2; cleanup; exit 1; }
 F=/run/hy300-install-fat
@@ -79,11 +81,11 @@ have=$(( $(blockdev --getsize64 "$UD") / 1024 ))
 
 echo "This installs Linux onto the projector's internal storage ($UD, $((have / 1024)) MiB)."
 echo "  - Android's own apps and settings on this projector are erased."
-echo "  - Android itself and the bootloader are not touched; hy300-android brings Android back."
+echo "  - Android itself and the bootloader stay as they are. To get Android back later: start from"
+echo "    this stick and pick Back to Android in the menu."
 echo "  - After this the projector starts Linux with no stick in."
-echo "  - EXPERIMENTAL: hy300-android, the way back, has worked once, on one projector, with an"
-echo "    earlier version of this script. If it fails, the projector may not start at all, and a"
-echo "    USB cable and Rockchip's tools may not be enough to get it back."
+echo "  - KEEP THE STICK: it is the way in if the installed Linux ever fails to start, and the way back."
+echo "  - Only one projector has had this done to it so far. If it goes wrong, yours may not start again."
 if [ "${1:-}" != --yes ]; then
 	printf 'Type INSTALL to go ahead: '; read -r a
 	[ "$a" = INSTALL ] || die "not confirmed: nothing done"

@@ -17,6 +17,7 @@ has() { case " $PARTS " in *" $1 "*) return 0;; esac; return 1; }
 sha() { sha256sum "$1" | cut -d' ' -f1; }
 printf 'AB12cd34\0' > $T/dt/serial-number; printf 'hy300,txcz\0rockchip,rk3326\0' > $T/dt/compatible
 head -c 3000000 /dev/urandom > $T/tree/bin/system; echo HY300INT > $T/init
+echo "[init 40.00] desktop up (pids 1)" > $T/init.log
 { printf 'ANDROID!stock'; head -c 4194291 /dev/urandom; } > $T/stock.img
 { printf 'ANDROID!linux'; head -c 4194291 /dev/urandom; } > $T/linux.img
 STOCK=$(sha $T/stock.img); LINUX=$(sha $T/linux.img)
@@ -39,10 +40,10 @@ stick
 
 # prepare SCRIPT ROOT-DEVICE: the script with the look-ups replaced
 prepare() {
-	sed -e "s#/proc/device-tree#$T/dt#g" -e "s#/proc/1/root/init#$T/init#" -e "s#ROOT=\$(findmnt[^)]*)#ROOT=$2#;s#^root=\$(findmnt[^)]*)#root=$2#" \
+	sed -e "s#/proc/device-tree#$T/dt#g" -e "s#/proc/1/root/init#$T/init#;s#/proc/1/root/run/init.log#$T/init.log#;s#/var/log/hy300/way-back.log#$T/way-back.log#" -e "s#ROOT=\$(findmnt[^)]*)#ROOT=$2#;s#^root=\$(findmnt[^)]*)#root=$2#" \
 		-e 's#^UD=$(part userdata 2>/dev/null) || UD=""#UD=$(part userdata)#' -e 's#^DISK=${UD%p\*}#DISK=$MISC#' \
 		-e "s#\"\${ROOT%\[0-9\]\*}1\"#$FAT#;s#\"\${root%\[0-9\]\*}1\"#$FAT#" -e "s#^need=.*#need=4000#" -e "s#cp -ax / #cp -a $T/tree/. #" \
-		-e "s#\"/var/lib/hy300/\\\$N\"#\"$T/none/\$N\"#" -e 's#^echo [sub] > /proc/sysrq-trigger.*##' -e 's#^sleep 3##' \
+		-e "s#\"/var/lib/hy300/\\\$N\"#\"$T/none/\$N\"#" -e 's#^sleep 5$##' \
 		"$S/$1" | awk -v m="$MISC" -v r="$REC" -v u="$UD" '/^part\(\) *\{/{print "part() { case $1 in misc) echo " m ";; recovery) echo " r ";; userdata) echo " u ";; esac; }"; skip=1} !skip{print} skip&&/^}/{skip=0}' > "$T/$1"
 	[ -z "${CUT:-}" ] || { n=$(grep -nF -- "$CUT" "$T/$1" | sed -n 1p | cut -d: -f1); [ -n "$n" ] || { echo "no line with $CUT"; exit 1; }; sed -i "${n}i kill -9 \$\$" "$T/$1"; }
 	sh -n "$T/$1" || exit 1
@@ -55,7 +56,9 @@ cmd() { dd if=${1:-$MISC} bs=32 count=1 2>/dev/null | tr -d '\0'; }
 label() { blkid -p -o value -s LABEL $UD; }
 rec() { case "$(sha ${1:-$REC})" in "$STOCK") echo stock;; "$LINUX") echo linux;; *) echo MIXED;; esac; }
 on() { local r; mount -o ro ${1:-$FAT} $T/fat; [ -e $T/fat/txupdate.zip ]; r=$?; umount $T/fat; return $r; }
-wipes() { dd if=${1:-$MISC} bs=2048 count=1 2>/dev/null | grep -aq -- "^--wipe_data"; }
+# what Android finds: its own data as it was, nothing at all (it makes a new filesystem then), or something it cannot use
+data() { if [ "$(dd if=${1:-$UD} bs=1M count=4 2>/dev/null | tr -d '\0' | head -c 1 | wc -c)" = 0 ]; then echo empty; else blkid -p -o value -s LABEL ${1:-$UD}; fi; }
+android() { [ "$(rec)" = stock ] && [ -z "$(cmd)" ] && [ "$(data)" = empty ]; }
 
 if has basic; then
 echo "A. install"
@@ -81,7 +84,7 @@ badrec "if=/dev/urandom of=$REC bs=1M count=1 conv=notrunc"; fresh stock; PATH=$
 ok "nor does that: stopped, the boot message stays clear, Android's data is there, the stick is off" '[ $RC = 1 ] && [ -z "$(cmd)" ] && [ "$(label)" = android ] && ! on && grep -q "does not take a write" $T/out'
 badrec '"$@" count=2'
 fresh stock; run hy300-install; PATH=$T/bin:$PATH; run hy300-android; PATH=$WAS; rm $T/bin/dd
-ok "the same on the way back: it says not to switch off, and does not restart" '[ $RC = 1 ] && grep -q "DO NOT SWITCH OFF: run this again now" $T/out'
+ok "the same on the way back: Android starts and repairs it, the stick stays off, and it says to wait ten minutes" '[ $RC = 1 ] && [ -z "$(cmd)" ] && [ "$(data)" = empty ] && ! on && grep -q "TEN MINUTES" $T/out'
 echo "B. install, and the power goes"
 fresh stock; CUT='mke2fs -q' run hy300-install; unset CUT
 ok "before anything is erased: Android's data is still there (Linux clears the message at the next start)" '[ "$(label)" = android ] && [ "$(cmd)" = boot-recovery ] && [ "$(rec)" = linux ]'
@@ -92,28 +95,25 @@ ok "running it again finishes the job" '[ $RC = 0 ] && on'
 
 echo "C. back to Android"
 run hy300-android
-ok "exit 0, this projector's own recovery is back, not the other one's" '[ $RC = 0 ] && [ "$(rec)" = stock ]'
-ok "with the order to reset the data" 'dd if=$MISC bs=2048 count=1 2>/dev/null | tr "\0" " " | grep -q -- "boot-recovery.*recovery" && wipes'
-echo "D. back to Android, and the power goes"
-fresh stock; run hy300-install; CUT="dd if=\"\$SR\" of=" run hy300-android; unset CUT
-ok "before recovery is written: Linux still starts" '[ "$(rec)" = linux ] && [ "$(cmd)" = boot-recovery ]'
-run hy300-android
-ok "running it again finishes the job" '[ $RC = 0 ] && [ "$(rec)" = stock ]'
-fresh stock; run hy300-install; CUT="blockdev --setro \"\$REC\"" run hy300-android; unset CUT
-ok "right after recovery is written: Android's recovery has its order to reset" '[ "$(rec)" = stock ] && wipes'
-echo "D2. back to Android, and somebody presses Ctrl-C or closes the window in the middle of the write"
+ok "exit 0: this projector's own recovery is back, the boot message is clear, the data area is empty, the stick is on" '[ $RC = 0 ] && android && on'
+run hy300-android; ok "once more: nothing to do" '[ $RC = 0 ] && android && grep -q "Pull the USB stick out" $T/out'
+fresh stock; run hy300-install; prepare hy300-android $UD; sh $T/hy300-android --yes > $T/out 2>&1; RC=$?; settle
+ok "started from the installed system: it asks for the stick and changes nothing" '[ $RC = 0 ] && [ "$(label)" = HY300INT ] && [ "$(rec)" = linux ] && [ "$(cmd)" = boot-recovery ] && grep -q "put the stick in" $T/out'
+prepare hy300-android /dev/sda2; sh $T/hy300-android < $T/no > $T/out 2>&1; RC=$?; settle
+ok "asked, and the answer is no: nothing changed" '[ $RC = 1 ] && [ "$(label)" = HY300INT ] && [ "$(rec)" = linux ] && [ "$(cmd)" = boot-recovery ] && on'
+echo "D. back to Android, and somebody presses Ctrl-C or closes the window in the middle of the write"
 for sig in INT HUP TERM; do
 	fresh stock; run hy300-install; prepare hy300-android /dev/sda2
 	# the write stops half way for a moment, and then the signal comes to everything the terminal runs
-	sed -i 's#^dd if="$SR" of="$REC" bs=1048576 conv=fsync 2>/dev/null#sh -c "dd if=\"$SR\" of=\"$REC\" bs=1048576 count=2 2>/dev/null; echo > /t/half; sleep 1; dd if=\"$SR\" of=\"$REC\" bs=1048576 skip=2 seek=2 conv=fsync 2>/dev/null"#' $T/hy300-android
+	sed -i 's#^\tdd if="$SR" of="$REC" bs=1048576 conv=fsync 2>/dev/null#sh -c "dd if=\"$SR\" of=\"$REC\" bs=1048576 count=2 2>/dev/null; echo > /t/half; sleep 1; dd if=\"$SR\" of=\"$REC\" bs=1048576 skip=2 seek=2 conv=fsync 2>/dev/null"#' $T/hy300-android
 	rm -f $T/half; setsid env --default-signal=INT,HUP,TERM sh $T/hy300-android --yes > $T/out 2>&1 & p=$!     # (what a test starts with & ignores INT)
 	for i in $(seq 1 100); do [ -e $T/half ] && break; sleep 0.1; done
-	kill -$sig -- -"$(ps -o pgid= -p "$(pgrep -f "$T/hy300-android" | head -1)" | tr -d ' ')" 2>/dev/null; wait $p 2>/dev/null; settle
-	ok "$sig: it finishes, and Android's recovery is whole" '[ -e $T/half ] && [ "$(rec)" = stock ] && wipes'
+	kill -$sig -- -$p; SENT=$?; wait $p 2>/dev/null; settle      # (setsid: the group has the number of its first process)
+	ok "$sig: it finishes, and Android's recovery is whole" '[ $SENT = 0 ] && [ -e $T/half ] && android'
 done
 echo "E. a stick that has lost its copy of Android's recovery (written again with another program)"
 fresh stock; run hy300-install; mount $FAT $T/fat; rm $T/fat/hy300-linux/$N*; umount $T/fat; run hy300-android
-ok "the installed system's own copy is used" '[ $RC = 0 ] && [ "$(rec)" = stock ] && wipes'
+ok "the installed system's own copy is used" '[ $RC = 0 ] && android'
 echo "F. no saved recovery of this projector (only another one's)"
 fresh stock; run hy300-install; printf 'ZZ99zz99\0' > $T/dt/serial-number; run hy300-android
 ok "refused, nothing changed" '[ $RC = 1 ] && [ "$(rec)" = linux ] && grep -q "no saved copy" $T/out'
@@ -129,9 +129,10 @@ __step() {
 	[ "$BASHPID" = "$$" ] || return 0
 	__n=$((__n + 1)); [ "$__n" = "$CUTAT" ] || return 0
 	echo "$BASH_COMMAND" > /t/cutcmd
-	case "$CUTMODE$BASH_COMMAND" in middd*'of="$REC"'*) eval "${BASH_COMMAND%% conv=*} count=2 conv=notrunc,fsync" 2>/dev/null;; esac
+	case "$CUTMODE$BASH_COMMAND" in middd*'if="$'*'of="$REC"'*) eval "${BASH_COMMAND%% conv=*} count=2 conv=notrunc,fsync" 2>/dev/null;; esac
 	# what has reached the storage at this moment; what is still in memory is lost
 	for d in misc rec fat; do cp --sparse=always /t/$d.img0 /t/$d.cut; done
+	dd if=/t/ud.img0 of=/t/ud.cut bs=1M count=4 2>/dev/null
 	kill -9 $$
 }
 __n=0; trap '__step "$@"' DEBUG
@@ -143,14 +144,15 @@ cuts() {
 	prepare "$1" /dev/sda2; sed -i 's#echo 3 > /proc/sys/vm/drop_caches#:#' "$T/$1"
 	while :; do
 		for mode in before mid; do
-			[ $mode = mid ] && { grep -q '^dd .*of="$REC"' $T/cutcmd 2>/dev/null || continue; }
+			[ $mode = mid ] && { grep -q '^dd if="$.*of="$REC"' $T/cutcmd 2>/dev/null || continue; }
 			eval "$2"; rm -f $T/cutcmd
 			( BASH_ENV=$T/trap.sh CUTAT=$n CUTMODE=$mode bash "$T/$1" --yes > $T/out 2>&1; : ) 2>/dev/null
 			settle; [ -e $T/cutcmd ] || break 2
-			runs=$((runs + 1)); r=$(rec $T/rec.cut); m=$(cmd $T/misc.cut)
+			runs=$((runs + 1)); r=$(rec $T/rec.cut); m=$(cmd $T/misc.cut); u=$(data $T/ud.cut)
 			[ $r = MIXED ] && mixed=$((mixed + 1))
-			if { [ $r = MIXED ] && { [ -n "$m" ] || on $T/fat.cut; }; } || { [ -n "$m" ] && [ $r = stock ] && ! wipes $T/misc.cut; } || { [ -z "$m" ] && [ "$(label)" != android ]; }; then
-				bad=$((bad + 1)); echo "       cut $mode: $(cat $T/cutcmd): recovery $r, boot message ${m:-clear}, data $(label), stick on: $(on $T/fat.cut && echo yes || echo no)"
+			# with the message set, only the Linux kernel may be there; with it clear, Android has to be able to use its data
+			if { [ $r = MIXED ] && { [ -n "$m" ] || on $T/fat.cut; }; } || { [ -n "$m" ] && [ $r != linux ]; } || { [ -z "$m" ] && [ "$u" != android ] && [ "$u" != empty ]; }; then
+				bad=$((bad + 1)); echo "       cut $mode: $(cat $T/cutcmd): recovery $r, boot message ${m:-clear}, data $u, stick on: $(on $T/fat.cut && echo yes || echo no)"
 			fi
 		done
 		n=$((n + 1))
@@ -167,11 +169,11 @@ cuts hy300-install 'fresh linux'
 ok "$runs cuts, none of them dangerous" '[ $bad = 0 ] && [ $runs -gt 60 ]'
 fi
 if has cuts-android; then
-echo "I. back to Android: the same. Here the write itself is a moment at which the power must not go, and the script says so"
+echo "I. back to Android: the same"
 fresh stock; run hy300-install; for d in MISC REC UD FAT; do eval "dd if=\$$d of=$T/$d.inst bs=1M conv=sparse 2>/dev/null"; done
-installed() { settle; for d in MISC REC FAT; do eval "dd if=$T/$d.inst of=\$$d bs=1M 2>/dev/null"; done; sync; rm -rf /run/hy300-*; }
+installed() { settle; for d in MISC REC FAT; do eval "dd if=$T/$d.inst of=\$$d bs=1M 2>/dev/null"; done; dd if=$T/UD.inst of=$UD bs=1M count=4 2>/dev/null; sync; rm -rf /run/hy300-*; }
 cuts hy300-android installed
-ok "$runs cuts, and only the one in the middle of the write is dangerous" '[ $bad = 1 ] && [ $mixed = 1 ] && [ $runs -gt 40 ]'
+ok "$runs cuts, $mixed of them with recovery half written, none of them dangerous" '[ $bad = 0 ] && [ $mixed -gt 0 ] && [ $runs -gt 50 ]'
 fi
 
 echo "result: $pass passed, $fail failed"

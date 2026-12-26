@@ -5,9 +5,9 @@
 # Android's own recovery back while it started. The way back is to pull the stick out: the projector restarts into
 # Android.
 #
-# Installed on the projector's own storage (hy300-install): this puts Android's own recovery back from the saved copy
-# and tells it to reset Android to factory settings at the next start. The installed Linux, and everything saved in it,
-# is erased by that reset.
+# Installed on the projector's own storage (hy300-install): start from the stick once more and run this. It puts Android's
+# own recovery back from the saved copy and leaves Android an empty data area, which Android formats by itself at its next
+# start. The installed Linux, and everything saved in it, is gone then.
 #
 #   hy300-android          asks before it changes anything
 #   hy300-android --yes    does not ask (for scripts)
@@ -42,7 +42,22 @@ if [ "$installed" = 0 ]; then
 fi
 
 die() { echo "hy300-android: $*" >&2; pause; exit 1; }
+# Not from the installed system itself: its own storage is what gets emptied. The stick goes first at power-on.
+case "$root" in /dev/sd[a-z][0-9]*) ;; *)
+	echo "Linux is installed on this projector, and it runs from there now. To go back to Android, start from the stick:"
+	echo "  1. Switch off at the wall, put the stick in and switch on again."
+	echo "  2. Pick Back to Android in the menu once more."
+	echo "(No stick any more? Write a new one: it starts by itself on this projector.)"
+	pause; exit 0;;
+esac
 [ "$(id -u)" = 0 ] || die "run it as root"
+# With Linux installed, the startup script sets the boot message once the desktop is up. Not after this has cleared it.
+n=0; until grep -q "desktop up" /proc/1/root/run/init.log 2>/dev/null; do
+	[ "$n" -lt 330 ] || die "the startup script has not finished: nothing done. Restart from the stick and run this again."
+	[ "$n" = 3 ] && echo "Waiting until Linux has finished starting..."
+	sleep 1; n=$((n + 1))
+done
+sleep 5
 exec 9> /run/hy300-recovery.lock; flock 9       # one at a time: hy300-install and hy300-stickboot-rearm write here too
 MISC=$(part misc) || die "no misc partition found"
 REC=$(part recovery) || die "no recovery partition found"
@@ -52,19 +67,11 @@ DISK=${UD%p*}
 SER=$(tr -cd 'A-Za-z0-9' < /proc/device-tree/serial-number 2>/dev/null)      # as the package names the file
 [ -n "$SER" ] || die "this projector's serial number cannot be read, so its saved Android recovery cannot be told apart: nothing done"
 N=stock-recovery-$SER.img
-SR=""
-for f in "/var/lib/hy300/$N" "/run/hy300-stickfat/hy300-linux/$N"; do
-	[ -f "$f" ] && [ -f "$f.sha256" ] && { SR=$f; break; }
-done
-if [ -z "$SR" ]; then
-	case "$root" in /dev/sd[a-z][0-9]*)
-		mkdir -p /run/hy300-stickfat
-		mountpoint -q /run/hy300-stickfat || mount -t vfat -o ro "${root%[0-9]*}1" /run/hy300-stickfat 2>/dev/null
-		f="/run/hy300-stickfat/hy300-linux/$N"; [ -f "$f" ] && [ -f "$f.sha256" ] && SR=$f;;
-	esac
-fi
+F=/run/hy300-stickfat; mkdir -p "$F"
+mountpoint -q "$F" || mount -t vfat -o ro "${root%[0-9]*}1" "$F" || die "cannot read the stick's first partition: nothing done"
+SR=""; f="$F/hy300-linux/$N"; [ -f "$f" ] && [ -f "$f.sha256" ] && SR=$f
 # Started from a stick that has lost its copy: the installed system has one of its own.
-if [ -z "$SR" ] && [ "$root" != "$UD" ]; then
+if [ -z "$SR" ]; then
 	mkdir -p /run/hy300-installed
 	mountpoint -q /run/hy300-installed || mount -t ext4 -o ro,noload "$UD" /run/hy300-installed 2>/dev/null
 	f="/run/hy300-installed/var/lib/hy300/$N"
@@ -78,43 +85,61 @@ n=$(wc -c < "$SR")
 [ "$(blockdev --getsize64 "$REC")" = "$n" ] || die "the recovery partition is not the size of the saved copy: nothing done"
 
 echo "Linux is installed on this projector's internal storage. Going back to Android:"
+echo "  - erases this installed Linux and everything saved in it,"
 echo "  - puts Android's own recovery back from the saved copy,"
-echo "  - makes Android reset itself to factory settings at the next start,"
-echo "  - erases this installed Linux and everything saved in it."
+echo "  - Android then starts as new, as it was out of the box."
 if [ "$YES" != 1 ]; then
 	printf 'Type ANDROID to go ahead: '; read -r a
 	[ "$a" = ANDROID ] || { echo "Not confirmed: nothing done."; pause; exit 1; }
 fi
 
-# From here to the restart nothing may stop this half way: not Ctrl-C, not a closed window, not a desktop that ends.
+# From here to the end nothing may stop this half way: not Ctrl-C, not a closed window, not a desktop that ends.
 trap '' INT HUP TERM QUIT TSTP
-# The order to reset goes in first: it means nothing to this Linux, and once Android's recovery is
-# back it must be there, or the projector would start that recovery for ever with nothing to do.
-echo "hy300-android: DO NOT SWITCH OFF, and if a stick is in, leave it in until this says to take it out"
-head -c 2048 /dev/zero > /run/hy300-bcb.bin
-printf 'boot-recovery' | dd of=/run/hy300-bcb.bin conv=notrunc 2>/dev/null
-printf 'recovery\n--wipe_data\n' | dd of=/run/hy300-bcb.bin bs=1 seek=64 conv=notrunc 2>/dev/null
-blockdev --setrw "$DISK"; blockdev --setrw "$MISC"
-dd if=/run/hy300-bcb.bin of="$MISC" bs=2048 count=1 conv=notrunc,fsync 2>/dev/null
-sync
+# The order is what makes a power cut harmless (or a pulled stick, which restarts the projector). At every moment either
+# the Linux kernel is whole and the boot message starts it, or the message is clear and Android starts. Android formats an
+# empty data area by itself, and it repairs its own recovery if that is only half written. What must never meet is a
+# half-written recovery and something that starts it: the message, or a package on the stick that is switched on.
+echo "hy300-android: leave the stick in and the projector on until this says it is done (about a minute)"
+turn() { [ -f "$F/$1" ] || return 0; mount -o remount,rw "$F" && mv "$F/$1" "$F/$2" && sync; r=$?; mount -o remount,ro "$F"; return $r; }
+fresh() { sync; echo 3 > /proc/sys/vm/drop_caches; }      # read the storage, not the memory
+zeros() { [ "$(dd if="$1" bs=2048 count="$2" 2>/dev/null | sha256sum)" = "$(head -c $(($2 * 2048)) /dev/zero | sha256sum)" ]; }
+turn txupdate.zip txupdate-pending.zip || die "the stick cannot be written: nothing done"
+
+# 1. the data area: with no filesystem on it, Android makes its own. Until step 2 the Linux kernel still starts, and it
+#    goes to Android when it finds neither a stick nor an installed system.
+umount "$UD" 2>/dev/null
+blockdev --setrw "$DISK"; blockdev --setrw "$UD"
+dd if=/dev/zero of="$UD" bs=1048576 count=4 conv=notrunc,fsync 2>/dev/null
+fresh
+blockdev --setro "$UD"
+zeros "$UD" 2048 || die "the internal storage does not take a write. Linux still starts from the stick: restart and run this again."
+
+# 2. the boot message: from here on the projector starts Android
+blockdev --setrw "$MISC"
+dd if=/dev/zero of="$MISC" bs=2048 count=1 conv=notrunc,fsync 2>/dev/null
+fresh
 blockdev --setro "$MISC"
-echo 3 > /proc/sys/vm/drop_caches
-[ "$(dd if="$MISC" bs=2048 count=1 2>/dev/null | sha256sum)" = "$(sha256sum < /run/hy300-bcb.bin)" ] || die "the message to Android's recovery did not take: nothing else was changed, Linux still starts. Run this again."
-rm -f /run/hy300-bcb.bin
+zeros "$MISC" 1 || die "the boot message cannot be cleared, so Android's recovery was not touched. Restart from the stick: that clears it."
 
+# 3. Android's own recovery
 echo "hy300-android: writing Android's recovery back"
-blockdev --setrw "$REC"
-dd if="$SR" of="$REC" bs=1048576 conv=fsync 2>/dev/null
-sync
-blockdev --setro "$REC"
-echo 3 > /proc/sys/vm/drop_caches
-back=$(dd if="$REC" bs=1048576 2>/dev/null | head -c "$n" | sha256sum | cut -d' ' -f1)
-[ "$back" = "$want" ] || die "the recovery partition does not read back as Android's recovery. DO NOT SWITCH OFF: run this again now."
-
-echo "hy300-android: restarting. Android's recovery erases the data area, then Android starts as new."
-echo "If a stick is in, take it out now."
-sync
-sleep 3
-echo s > /proc/sysrq-trigger; sleep 1
-echo u > /proc/sysrq-trigger; sleep 1
-echo b > /proc/sysrq-trigger
+ok=0
+for try in 1 2; do
+	blockdev --setrw "$REC"
+	dd if="$SR" of="$REC" bs=1048576 conv=fsync 2>/dev/null
+	fresh
+	blockdev --setro "$REC"
+	[ "$(sha "$REC")" = "$want" ] && { ok=1; break; }
+done
+blockdev --setro "$DISK"
+if [ "$ok" = 1 ]; then
+	echo "linux is gone, recovery is Android's: $(date)" >> /var/log/hy300/way-back.log 2>/dev/null
+	turn txupdate-pending.zip txupdate.zip || echo "(The package on the stick stays switched off: rename txupdate-pending.zip to txupdate.zip to use the stick again.)"
+	echo; echo "Done. Pull the stick out: the projector restarts into Android by itself."
+	echo "The first start takes longer than usual, because Android sets itself up as new."
+else
+	echo; echo "Android's recovery did not read back right. Android repairs it by itself: pull the stick out, and let Android run for"
+	echo "TEN MINUTES before any stick goes in again."
+fi
+pause
+[ "$ok" = 1 ]

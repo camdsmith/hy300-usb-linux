@@ -67,7 +67,8 @@ without any stick first. Then rename the file to txupdate.zip to try again. (Win
 .zip: then rename txupdate-pending to txupdate.) If you write the stick again instead, wait the
 ten minutes all the same: a freshly written stick is switched on from the start.
 
-If you installed Linux on the projector, hy300-android in a terminal brings Android back.
+If you installed Linux on the projector: start from this stick and pick Back to Android in the
+menu. Keep the stick for that.
 
 The programs on this stick are free software under the GPL and other licences. The guide, and
 where to get the source code: https://github.com/camdsmith/hy300-usb-linux

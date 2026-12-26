@@ -45,7 +45,7 @@ use more than one case, so yours may look different.</sub></p>
 | [Troubleshooting](docs/TROUBLESHOOTING.md) | Nothing happens, a dark wall, a start that was cut short |
 | [How it works](docs/HOW-IT-WORKS.md) | What happens at each start, and what it changes on the projector |
 | [Building the image](docs/BUILDING.md) | One command, from a clean checkout |
-| [Installing it for good](docs/INSTALLING.md) | Linux without the stick. Experimental, and not without risk |
+| [Installing it for good](docs/INSTALLING.md) | Linux in Android's place, without the stick, and the way back. Not without risk |
 
 ## Will it work on mine?
 
@@ -107,7 +107,7 @@ Tested on one projector so far (RK3326S chip, TXCZ board).
 | Picture upside down for a ceiling mount | Not tested | `hy300-tilt watch` should turn it over. The tilt sensor reads right with the projector the right way up |
 | Switching off when too hot | Not tested | set to act at 75 and 80 °C. The hottest it has been is 71 °C, after opening the web browser several times in a row |
 | Clock without Wi-Fi | No | the projector has no clock battery |
-| Installed on the projector | Experimental | worked with an earlier version of the script. [Read this first](docs/INSTALLING.md) |
+| Installed on the projector, in Android's place | Experimental | installing and going back have been done on one projector, with earlier versions of the scripts. [Read this first](docs/INSTALLING.md) |
 
 It is a small computer: four slow cores and 1 GB of memory. The web browser took 30 seconds to open and
 44 to show its first page.
