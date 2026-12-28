@@ -45,7 +45,7 @@ From now on a stick that is in at power-on goes first. That is how you get in if
 2. Pick **Back to Android** in the menu (or run `hy300-android` in a terminal). It says what it is about to do and waits
    until you type ANDROID. It takes less than a minute.
 3. When it says **Done**, pull the stick out. The projector restarts into Android, which sets itself up as new. That first
-   start takes longer than usual.
+   start takes longer than usual. If the wall stays dark, press the projector's power button once.
 
 **If the power goes in the middle, the projector still starts.** At every moment either the Linux kernel is whole and
 gets started, or Android gets started, and Android puts right whatever is missing: it formats an empty data area and
@@ -64,7 +64,7 @@ On one projector, with the scripts as they are here:
 - started four times: three times from its own storage (once from the wall switch, twice by a restart), and once with the
   stick in, which went first, as it should
 - keyboard, mouse and Wi-Fi worked on the installed Linux
-- turned back into Android: under a minute; the projector's Android sets itself up as new after it
+- turned back into Android: under a minute. Android then came up as new, after one press of the power button
 
 On a computer, both scripts have had the power cut before every single command and in the middle of the writing, more than 300
 times in all. Nothing came out of it that would not start. A power cut in the middle has not been tried on a projector.
