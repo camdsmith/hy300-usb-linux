@@ -150,6 +150,11 @@ rights over the system. Use it to watch and try things, not for banking or passw
 - **Pull requests** are welcome. Sound over HDMI, the remote's missing buttons and a Bluetooth tool are the obvious gaps.
   [The tests](docs/BUILDING.md#testing-without-a-projector) run without a projector.
 
+## Who made this
+
+[Cam Smith](https://github.com/camdsmith) and Claude, Anthropic's AI model. Cam did the hardware work and the testing at the
+projector. Claude wrote the code, the tests and these guides with him.
+
 ## Licence
 
 GPL-2.0, see `LICENSE`.
