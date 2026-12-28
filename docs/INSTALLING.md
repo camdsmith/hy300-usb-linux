@@ -31,8 +31,8 @@ in. The USB socket is then free for a keyboard and a mouse.
 1. Start from the stick, and wait until the desktop has been up for two minutes.
 2. In the menu open System and pick **Install on this projector** (or run `hy300-install` in a terminal). It says what
    it is about to do and waits until you type INSTALL.
-3. Leave the projector on and the stick in until it says **done**. The copying takes a few minutes. Your Wi-Fi settings
-   and anything you saved on the stick's Linux come along.
+3. Leave the projector on and the stick in until it says **done**. It takes about eight minutes, most of it copying.
+   Your Wi-Fi settings and anything you saved on the stick's Linux come along.
 4. Switch off at the wall, take the stick out and switch on. Linux starts from the projector.
 
 If the power goes in the middle, put the stick in and switch on: it starts from the stick, and you can install again.
@@ -43,7 +43,7 @@ From now on a stick that is in at power-on goes first. That is how you get in if
 
 1. Switch off at the wall, put the stick in and switch on. Linux starts from the stick.
 2. Pick **Back to Android** in the menu (or run `hy300-android` in a terminal). It says what it is about to do and waits
-   until you type ANDROID.
+   until you type ANDROID. It takes less than a minute.
 3. When it says **Done**, pull the stick out. The projector restarts into Android, which sets itself up as new. That first
    start takes longer than usual.
 
@@ -58,7 +58,13 @@ older kernel, and Wi-Fi may not work.
 
 ## How far this is tested
 
-Installing, starting without the stick and going back to Android have been done on one projector, with an earlier version
-of both scripts. The way back has been rebuilt since, so that a power cut cannot do harm. That order has been tested on a
-computer, with the power cut before every single command and in the middle of the writing. It has not been run on a
-projector from start to finish yet.
+On one projector, with the scripts as they are here:
+
+- installed from the stick: under eight minutes, and every file was there afterwards
+- started four times: three times from its own storage (once from the wall switch, twice by a restart), and once with the
+  stick in, which went first, as it should
+- keyboard, mouse and Wi-Fi worked on the installed Linux
+- turned back into Android: under a minute; the projector's Android sets itself up as new after it
+
+On a computer, both scripts have had the power cut before every single command and in the middle of the writing, more than 300
+times in all. Nothing came out of it that would not start. A power cut in the middle has not been tried on a projector.

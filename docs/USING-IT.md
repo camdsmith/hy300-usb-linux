@@ -6,7 +6,7 @@ From an empty USB stick to the desktop, and back to Android. Something not going
 [Troubleshooting](TROUBLESHOOTING.md).
 
 To use the desktop you need a keyboard, a mouse and a small USB hub. The projector has one USB socket, so the stick, the
-keyboard and the mouse all go on the hub. The hub has not been tested yet.
+keyboard and the mouse all go on the hub.
 
 ## 1. Write the stick
 

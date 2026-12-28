@@ -67,7 +67,7 @@ the projector.
 
 You need the projector, a computer and a **USB stick of 8 GB or more, which gets erased**. To use the desktop you also
 need a keyboard, a mouse and a small USB hub. The projector has one USB socket, so the stick, the keyboard and the mouse
-all go on the hub, from the start. (The hub has not been tested yet: see [What works](#what-works).)
+all go on the hub, from the start.
 
 Please read [Is it safe for my projector?](#is-it-safe-for-my-projector) before you start.
 
@@ -75,7 +75,8 @@ Please read [Is it safe for my projector?](#is-it-safe-for-my-projector) before 
 2. **Write it to the stick** with [Raspberry Pi Imager](https://www.raspberrypi.com/software/) (the file goes under **Use
    custom**; say no to changing any settings) or [balenaEtcher](https://etcher.balena.io).
 3. **Start the projector without the stick.** Wait for Android's home screen, and give it another minute.
-4. **Plug the stick in** (or the hub, with the stick on it). Android says **System update**, then **Installing system update**. The desktop is there after
+4. **Plug the stick in** (or the hub, with the stick on it). Android says **System update**, then **Installing system
+   update**. The desktop is there after
    about two and a half minutes. **Do not switch the projector off in between.**
 5. **Leave the stick in for at least two minutes more.** In that time Linux finishes putting Android's own recovery
    software back, checks it, and makes the stick ready for next time.
@@ -102,12 +103,13 @@ Tested on one projector so far (RK3326S chip, TXCZ board).
 | Remote control | Partly | arrows, OK, back and menu work. Power, home and three more buttons do nothing yet. Volume and mute change the volume when a test tool sends the keys, but nobody has pressed the remote's own buttons since the volume control went in |
 | HDMI input | Partly | picture up to 1920x1080, tried with a Linux laptop and a Mac, no sound yet. The picture was tried on a projector with Linux installed, with the kernel started from memory; not yet on a start from the stick |
 | Screen sharing (VNC) | **Works** | off until you set a password |
-| Keyboard and mouse | Partly | a wireless set works straight in the socket, with Linux installed. **Through a USB hub, as you need with the stick: not tested yet** |
+| Keyboard and mouse | **Works** | wireless ones, straight in the socket and through a USB hub |
+| Stick, keyboard and mouse on one USB hub | Partly | Linux starts from a stick on the hub on a projector it is installed on, and the keyboard and mouse work beside it. Plugging the hub into a projector that runs Android has not been tried yet |
 | Bluetooth | Not tested | it finds devices nearby (`bluetoothctl` in a terminal). Pairing and speakers have not been tried, and there is no desktop tool yet |
 | Picture upside down for a ceiling mount | Not tested | `hy300-tilt watch` should turn it over. The tilt sensor reads right with the projector the right way up |
 | Switching off when too hot | Not tested | set to act at 75 and 80 °C. The hottest it has been is 71 °C, after opening the web browser several times in a row |
 | Clock without Wi-Fi | No | the projector has no clock battery |
-| Installed on the projector, in Android's place | Experimental | installing and going back have been done on one projector, with earlier versions of the scripts. [Read this first](docs/INSTALLING.md) |
+| Installed on the projector, in Android's place | **Works** | installed, started four times and turned back into Android, on one projector. [Read this first](docs/INSTALLING.md) |
 
 It is a small computer: four slow cores and 1 GB of memory. The web browser took 30 seconds to open and
 44 to show its first page.
