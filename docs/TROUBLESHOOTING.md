@@ -55,6 +55,9 @@ on again, and Android is back.
 
 ## The wall stays dark
 
+Have you just gone back to Android? Press the projector's power button once first. Have you
+[installed Linux on the projector](INSTALLING.md)? Then it starts that wherever this page says Android.
+
 The wall is dark for a while between the messages of a normal start. Give it eight minutes from when the stick went in:
 if Linux cannot start its desktop, it gives up after five minutes of trying and restarts into Android by itself.
 

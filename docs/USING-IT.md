@@ -6,7 +6,7 @@ From an empty USB stick to the desktop, and back to Android. Something not going
 [Troubleshooting](TROUBLESHOOTING.md).
 
 To use the desktop you need a keyboard, a mouse and a small USB hub. The projector has one USB socket, so the stick, the
-keyboard and the mouse all go on the hub.
+keyboard and the mouse all go on the hub. Plugging the hub in while Android runs has not been tried yet.
 
 ## 1. Write the stick
 
@@ -48,6 +48,9 @@ Either it says **Installing system update** once more and carries on into Linux,
 follow [A start was cut short](TROUBLESHOOTING.md#a-start-was-cut-short).
 
 ## 3. Get Android back
+
+This is for a projector that does not have Linux installed on it. If yours does, see
+[Going back to Android](INSTALLING.md#going-back-to-android).
 
 1. Make sure the desktop has been up for two minutes. If you have just saved something, wait another ten seconds.
 2. Pull the stick out. The projector restarts into Android by itself.

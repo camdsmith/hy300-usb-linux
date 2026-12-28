@@ -67,7 +67,8 @@ the projector.
 
 You need the projector, a computer and a **USB stick of 8 GB or more, which gets erased**. To use the desktop you also
 need a keyboard, a mouse and a small USB hub. The projector has one USB socket, so the stick, the keyboard and the mouse
-all go on the hub, from the start.
+all go on the hub, from the start. (Plugging the hub in while Android runs has not been tried yet: see
+[What works](#what-works).)
 
 Please read [Is it safe for my projector?](#is-it-safe-for-my-projector) before you start.
 
@@ -109,14 +110,15 @@ Tested on one projector so far (RK3326S chip, TXCZ board).
 | Picture upside down for a ceiling mount | Not tested | `hy300-tilt watch` should turn it over. The tilt sensor reads right with the projector the right way up |
 | Switching off when too hot | Not tested | set to act at 75 and 80 °C. The hottest it has been is 71 °C, after opening the web browser several times in a row |
 | Clock without Wi-Fi | No | the projector has no clock battery |
-| Installed on the projector, in Android's place | **Works** | installed, started four times and turned back into Android, on one projector. [Read this first](docs/INSTALLING.md) |
+| Installed on the projector, in Android's place | **Works** | installed, started three times by itself and turned back into Android, on one projector. It erases Android's apps and data. [Read this first](docs/INSTALLING.md) |
 
 It is a small computer: four slow cores and 1 GB of memory. The web browser took 30 seconds to open and
 44 to show its first page.
 
 ## Is it safe for my projector?
 
-- **Android stays.** The bootloader, Android itself, your apps and your files are not touched.
+- **Android stays.** The bootloader, Android itself, your apps and your files are not touched. (That is for running from the
+  stick. [Installing Linux on the projector](docs/INSTALLING.md) erases your apps and files.)
 - **Two small things are written at each start and put right again:** the partition Android uses to install updates, and
   a "start this next" message. [The details](docs/HOW-IT-WORKS.md#what-it-changes-on-your-projector).
 - **The stick checks the board first** and stops if it is not the TXCZ board. It cannot tell the older RK3326 chip from
