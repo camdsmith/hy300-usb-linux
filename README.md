@@ -53,7 +53,7 @@ use more than one case, so yours may look different.</sub></p>
 |---|---|
 | **TXCZ** board, **Rockchip RK3326S** chip, **Android 12** | **Yes.** This is the one it is made for. The projector's own software just says RK3326 |
 | TXCZ board, older RK3326 chip | Not tried, and the stick cannot tell this chip from the newer one. Most likely a dark wall: pull the stick out and Android is back |
-| Allwinner H713 chip | No. A different machine in the same case |
+| Allwinner H713 chip | Not with this project. It is a different machine in the same case, and it has a Linux project of its own: [well0nez/allwinner-h713-linux](https://github.com/well0nez/allwinner-h713-linux) |
 
 **Not sure which one you have? You don't have to open it. Plug the stick in:** on the wrong board nothing is written to
 the projector.
@@ -149,6 +149,16 @@ rights over the system. Use it to watch and try things, not for banking or passw
   projector is not many, and a "nothing happened" with the seller's name helps the next owner.
 - **Pull requests** are welcome. Sound over HDMI, the remote's missing buttons and a Bluetooth tool are the obvious gaps.
   [The tests](docs/BUILDING.md#testing-without-a-projector) run without a projector.
+
+## The other HY300
+
+Many projectors sold as HY300 have an **Allwinner H713** chip instead of the Rockchip one. These projects are for those, and
+nothing here will run on them:
+
+- [well0nez/allwinner-h713-linux](https://github.com/well0nez/allwinner-h713-linux): Linux for H713 projectors, several HY300
+  versions among them. It replaces the projector's Android, so read its notes first.
+- [cstenger/allwinner-h713-mainline](https://github.com/cstenger/allwinner-h713-mainline): an open boot chain and Debian for
+  the H713, on the HY200 board.
 
 ## Who made this
 
